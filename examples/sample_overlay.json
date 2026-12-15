@@ -1,0 +1,146 @@
+{
+  "data_cutoff_date": "2026-10-31",
+  "asset_anatomy": {
+    "as_of": "2026-09-30",
+    "currency": "USD",
+    "source": "Illustrative Form 10-Q (Q3 2026) and Form 10-K (FY2025) Property Note",
+    "facilities": [
+      {
+        "name": "Midwest Automated Assembly Campus",
+        "asset_class": "factory",
+        "location": "Columbus, Ohio, USA",
+        "ownership": "owned",
+        "capacity_or_scale": "250,000 units/yr nameplate across 420,000 sq ft",
+        "status": "Operating at ~88% utilization in Q3 2026",
+        "note": "Primary flagship manufacturing site"
+      },
+      {
+        "name": "Regional Distribution & Service Hubs",
+        "asset_class": "warehouse_logistics",
+        "location": "North America and Western Europe",
+        "ownership": "leased",
+        "capacity_or_scale": "14 leased hubs totaling 1.1M sq ft",
+        "status": "Active lease portfolio under ASC 842",
+        "note": "Supports direct-to-enterprise fulfillment"
+      }
+    ]
+  },
+  "capital_plan": {
+    "as_of": "2026-09-30",
+    "source": "Form 10-Q (Q3 2026), Item 2 Liquidity and Capital Resources & Commitments Note",
+    "disclosed_capex_guidance": "Management disclosed a FY2026 capital expenditure plan of USD 420M focused on Line 3 automation and tooling.",
+    "contractual_capex_commitments": "USD 145M of binding purchase obligations for machinery and facility upgrades as of September 30, 2026.",
+    "undrawn_credit_facilities": "USD 750M senior unsecured revolving credit facility maturing June 2029, fully undrawn.",
+    "covenant_headroom_note": "Maximum Net Debt / EBITDA maintenance covenant of 3.50x; observed LTM ratio sits well below threshold.",
+    "sources_vs_uses_note": "Historical cash plus undrawn committed revolver capacity covers near-term scheduled maturities and binding capital commitments without assuming future operating cash flows.",
+    "capex_projects": [
+      {
+        "project": "Midwest Campus Line 3 Automation",
+        "amount": "USD 240M",
+        "timeframe": "2026 to 2027",
+        "purpose": "Expand throughput capacity by 30% and lower unit assembly cost",
+        "funding_source": "Internal cash on hand",
+        "source_citation": "Form 10-Q, Q3 2026, Item 2"
+      }
+    ],
+    "financing_plans": [
+      {
+        "instrument_or_facility": "Senior Unsecured Revolving Credit Facility",
+        "capacity_or_amount": "USD 750M",
+        "status": "undrawn_committed",
+        "maturity_or_window": "2029-06",
+        "terms_and_purpose": "SOFR + 110 bps; general corporate liquidity backstop",
+        "source_citation": "Form 10-Q, Q3 2026, Debt Note"
+      }
+    ]
+  },
+  "segments": [
+    {
+      "name": "Core Equipment Systems",
+      "period": "Q3 2026",
+      "revenue": 1450000000.0,
+      "gross_margin_pct": 38.4,
+      "unit_note": "Point-in-time equipment deliveries"
+    },
+    {
+      "name": "Recurring Lifecycle Services",
+      "period": "Q3 2026",
+      "revenue": 520000000.0,
+      "gross_margin_pct": 64.2,
+      "unit_note": "Multi-year maintenance and telemetry contracts"
+    }
+  ],
+  "operating_kpi": {
+    "title": "Installed Base & Recurring Service Attach Rate",
+    "subtitle": "Quarterly active deployed units and software/service attach trajectory",
+    "source": "Quarterly Earnings Releases (Q1 2025 to Q3 2026)",
+    "periods": ["Q1 25", "Q2 25", "Q3 25", "Q4 25", "Q1 26", "Q2 26", "Q3 26"],
+    "primary_label": "Quarterly Shipped Units",
+    "primary_unit": "k units",
+    "primary_values": [48.2, 51.0, 53.5, 56.1, 52.4, 54.8, 57.2],
+    "secondary_label": "Service Attach Rate",
+    "secondary_unit": "%",
+    "secondary_values": [61.0, 62.5, 64.0, 65.2, 66.1, 67.4, 68.5]
+  },
+  "geography": {
+    "period": "9M 2026 (Unaudited)",
+    "source": "Form 10-Q (Q3 2026), Segment & Geographic Note",
+    "map_title": "A. Regional Market Share (%)",
+    "split_title": "B. Geographic Revenue Distribution (%)",
+    "regional_share": [
+      {"region": "North America", "share_pct": 24.5, "rank": "#1"},
+      {"region": "Western Europe", "share_pct": 16.2, "rank": "#2"},
+      {"region": "Asia-Pacific", "share_pct": 9.8, "rank": "#4"}
+    ],
+    "operating_split": [
+      {
+        "dimension": "9M 2026 Revenue Mix",
+        "segments": [
+          {"label": "North America", "pct": 58.0},
+          {"label": "Europe", "pct": 27.0},
+          {"label": "Asia-Pacific & RoW", "pct": 15.0}
+        ]
+      }
+    ]
+  },
+  "ownership_graph": {
+    "title": "Legal Entity & Voting Control Architecture",
+    "source": "DEF 14A Proxy Statement; Form 10-K Exhibit 21",
+    "wvr_control_wedge_pp": 0.0,
+    "vote_to_econ_ratio": 1.0,
+    "nodes": [
+      {"entity_id": "pub", "name": "Institutional & Public Holders", "entity_type": "public_float", "tier": 1, "tier_label": "Shareholders", "subtitle": "One-share-one-vote common stock"},
+      {"entity_id": "holdco", "name": "Apex Industrial Technologies Inc.", "entity_type": "holding", "jurisdiction": "Delaware, USA", "tier": 2, "tier_label": "ListCo", "subtitle": "Parent holding company"},
+      {"entity_id": "opco_us", "name": "Apex Manufacturing LLC", "entity_type": "subsidiary", "jurisdiction": "Ohio, USA", "tier": 3, "tier_label": "Operating Subs", "subtitle": "Core US assembly & IP"},
+      {"entity_id": "opco_eu", "name": "Apex Europe GmbH", "entity_type": "subsidiary", "jurisdiction": "Germany", "tier": 3, "tier_label": "Operating Subs", "subtitle": "EMEA commercial & service hub"}
+    ],
+    "edges": [
+      {"source_id": "pub", "target_id": "holdco", "control_type": "direct_equity", "economic_pct": 100.0, "voting_pct": 100.0, "label": "100% Common"},
+      {"source_id": "holdco", "target_id": "opco_us", "control_type": "direct_equity", "economic_pct": 100.0, "label": "100% Equity"},
+      {"source_id": "holdco", "target_id": "opco_eu", "control_type": "direct_equity", "economic_pct": 100.0, "label": "100% Equity"}
+    ]
+  },
+  "operating_org": {
+    "title": "Operating Organization",
+    "apex_title": "Chief Executive Officer & Executive Committee",
+    "apex_leader": "Single-class board oversight",
+    "apex_scope": "Capital allocation, R&D roadmap, and global manufacturing",
+    "divisions": [
+      {"name": "Core Equipment Systems", "leader": "EVP Equipment", "scope": "Design, manufacturing, and OEM sales", "metric_badge": "74% Rev", "highlight": true},
+      {"name": "Recurring Lifecycle Services", "leader": "EVP Services", "scope": "Maintenance contracts, spares, and telemetry", "metric_badge": "26% Rev", "highlight": false}
+    ],
+    "shared_platforms": ["Supply Chain & Procurement", "Telemetry & Software Engineering", "Global Treasury & Finance"]
+  },
+  "governance": {
+    "source": "DEF 14A Proxy Statement (Illustrative)",
+    "metadata_badges": ["One-Share-One-Vote", "Independent Chair", "Say-on-Pay >92%"],
+    "executives": [
+      {"name": "Jordan Lee", "role": "Chief Executive Officer", "age": 52, "tenure_years": 9.5, "is_founder": false, "pedigree": "20+ yrs industrial automation ops", "mandate": "Group strategy and margin execution"},
+      {"name": "Morgan Patel", "role": "Chief Financial Officer", "age": 48, "tenure_years": 6.0, "is_founder": false, "pedigree": "Former Fortune 500 corporate controller", "mandate": "Balance sheet, treasury, and CapEx discipline"}
+    ],
+    "directors": [
+      {"name": "Taylor Brooks", "classification": "Independent Non-Executive Chair", "committees": ["Nominating", "Governance"], "pedigree": "Former industrial CEO"},
+      {"name": "Casey Nguyen", "classification": "Independent Director (Audit Expert)", "committees": ["Audit (Chair)", "Risk"], "pedigree": "CPA; former Big 4 audit partner"}
+    ]
+  }
+}

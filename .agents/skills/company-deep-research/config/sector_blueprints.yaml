@@ -1,0 +1,904 @@
+# Declarative sector blueprints for company-deep-research v2.
+# Covers all 11 SectorFamily values across 20 sub-model archetypes.
+
+blueprints:
+  bank_depository:
+    archetype_id: bank_depository
+    display_name: Depository Banks & Consumer Lenders
+    gics_sector: Financials
+    sector_family: banks_depository
+    sub_model: bank_depository
+    limiting_step_prompts:
+      - Core low-cost non-interest-bearing deposit retention across rate cycles
+      - Credit underwriting discipline across C&I, CRE, and consumer card vintages
+      - Regulatory capital headroom (CET1 vs. minimum + Stress Capital Buffer) and liquidity coverage
+    paired_kpis:
+      - primary_kpi: Net Interest Margin (NIM) & NII
+        counter_kpi: Cumulative Deposit Beta & Uninsured Deposit %
+        why_paired: Tests whether spread expansion reflects sticky core deposits or flighty wholesale funding.
+        authoritative_source: FFIEC Call Reports; Fed FR Y-9C; Reg S-K Subpart 1400
+      - primary_kpi: Loan Growth & Loan-to-Deposit Ratio
+        counter_kpi: ACL / Loans (CECL), NPAs & Net Charge-Offs
+        why_paired: Catches aggressive balance-sheet growth funded by deteriorating underwriting standards.
+        authoritative_source: ASC 326 CECL; FDIC BankFind; Fed FR Y-9C
+      - primary_kpi: Efficiency Ratio
+        counter_kpi: CET1 Ratio vs. Regulatory Minimum + SCB
+        why_paired: Pairs operating cost discipline with solvency capacity under regulatory stress.
+        authoritative_source: Fed FR Y-9C; Basel III / Federal Reserve SCB
+    enricher_keys: [fdic, cfpb, itunes]
+    accounting_focus:
+      - ASC 326 CECL Credit-Loss Vintage Tables
+      - Reg S-K Subpart 1400 Bank Statistical Disclosures
+      - ASC 320 AFS vs. HTM Securities & Unrealized AOCI
+    routing_keywords:
+      - banks
+      - banking
+      - credit services
+      - consumer finance
+      - mortgage finance
+      - thrifts
+      - depository
+
+  insurance_carrier:
+    archetype_id: insurance_carrier
+    display_name: Property, Casualty, Reinsurance & Life Insurance Carriers
+    gics_sector: Financials
+    sector_family: insurance
+    sub_model: insurance_carrier
+    limiting_step_prompts:
+      - Actuarial rate adequacy vs. claims inflation, mortality drift, and policyholder lapse behavior
+      - Catastrophe tail-loss aggregation, reinsurance attachment retention, and asset-liability duration matching
+      - Loss-reserve conservatism and statutory Risk-Based Capital (RBC) headroom under credit and rate shocks
+    paired_kpis:
+      - primary_kpi: Net Premiums Earned / New Business Value (NBV)
+        counter_kpi: Combined Ratio (P&C) or Policyholder Persistency & Surrender Rate (Life)
+        why_paired: Prevents top-line volume growth achieved by underpricing underwriting or duration risk.
+        authoritative_source: NAIC Statutory Filings; Form 10-K Item 303; IFRS 17 / LDTI
+      - primary_kpi: Attritional vs. Catastrophe Loss Ratio / Contractual Service Margin
+        counter_kpi: Prior-Year Reserve Development Triangles & Actuarial Unlocking
+        why_paired: Audits whether current underwriting margins rely on reserve releases or assumption changes.
+        authoritative_source: ASC 944-40-50 Short-Duration Reserve Triangles; ASU 2018-12 (LDTI)
+      - primary_kpi: Underwriting Float Scale & Net Investment Spread
+        counter_kpi: Statutory RBC Ratio, Reinsurance Recoverables & AOCI Duration Sensitivity
+        why_paired: Measures float quality against counterparty credit, liquidity, and statutory solvency buffers.
+        authoritative_source: ASC 944-605; ASC 320; NAIC Statutory RBC
+    enricher_keys: [cfpb]
+    accounting_focus:
+      - ASC 944-40-50 10-Year Loss Reserve Development Triangles
+      - ASU 2018-12 (LDTI) / IFRS 17 Discount Rates & CSM
+      - ASC 944-605 Reinsurance Ceded & ASC 320 Fixed-Maturity AOCI
+    routing_keywords:
+      - insurance
+      - reinsurance
+      - property & casualty
+      - life insurance
+      - annuities
+      - health plans
+      - managed care
+
+  asset_wealth_manager:
+    archetype_id: asset_wealth_manager
+    display_name: Asset, Alternative & Wealth Managers and Capital Markets Brokers
+    gics_sector: Financials
+    sector_family: asset_mgmt_brokers
+    sub_model: asset_wealth_manager
+    limiting_step_prompts:
+      - Net organic inflows across institutional, retail wealth, and advisory channels across market regimes
+      - Effective management fee rate and producer compensation-ratio discipline against passive compression
+      - Dry-powder deployment, realization exits for accrued carry, and broker-dealer SLR / Net Capital limits
+    paired_kpis:
+      - primary_kpi: AUM, Fee-Earning AUM & Client Assets
+        counter_kpi: Net Organic Inflows & Effective Fee Rate (bps)
+        why_paired: Separates market beta appreciation from real client asset gathering and fee pricing.
+        authoritative_source: SEC Form ADV; Form 10-K AUM Rollforward
+      - primary_kpi: Fee-Related Earnings (FRE) & Advisory / Trading Revenue
+        counter_kpi: Compensation-to-Revenue Ratio & SBC Dilution
+        why_paired: Tests how much recurring fee and deal economics flow to shareholders vs. producers.
+        authoritative_source: Form 10-K Segment Disclosures; SEC Rule 17a-5 FOCUS
+      - primary_kpi: Dry Powder Deployed & Cash Sweep / Margin Balances
+        counter_kpi: Realized vs. Accrued Carry, Clawbacks & Net Capital / VaR Limits
+        why_paired: Distinguishes cash-realized earnings and statutory liquidity from mark-to-market accruals.
+        authoritative_source: ASC 606 Carry Constraints; SEC Rule 15c3-1 / 15c3-3
+    enricher_keys: [cfpb, itunes, statuspage]
+    accounting_focus:
+      - ASC 810 Consolidated Fund / CLO VIE Deconsolidation
+      - ASC 606 Performance Fee & Carried Interest Clawbacks
+      - ASC 820 Fair Value Hierarchy & SEC Rule 17a-5 FOCUS Net Capital
+    routing_keywords:
+      - asset management
+      - wealth management
+      - capital markets
+      - investment banking
+      - brokerage
+      - private equity
+      - financial conglomerates
+
+  reit_equity:
+    archetype_id: reit_equity
+    display_name: Equity REITs (Digital, Industrial, Residential, Retail & Specialty)
+    gics_sector: Real Estate
+    sector_family: reits_real_estate
+    sub_model: reit_equity
+    limiting_step_prompts:
+      - Physical vs. economic occupancy and anchor-tenant rent coverage
+      - Cash releasing rent spreads net of tenant improvement (TI) and leasing commission (LC) outlays
+      - Incremental debt refinancing cost vs. development yield-on-cost and unencumbered liquidity
+    paired_kpis:
+      - primary_kpi: Nareit FFO
+        counter_kpi: AFFO / CAD (After Maintenance CapEx, TIs & LCs)
+        why_paired: Exposes capital-intensive properties where headline FFO overstates distributable cash.
+        authoritative_source: Nareit FFO White Paper (2018); Quarterly Supplementals
+      - primary_kpi: Same-Store NOI Growth
+        counter_kpi: Physical vs. Economic Occupancy & Cash Releasing Spreads
+        why_paired: Separates true mark-to-market rent pricing power from straight-line accounting or occupancy dips.
+        authoritative_source: ASC 842 Lessor Footnotes; Quarterly Supplementals
+      - primary_kpi: Weighted-Average Lease Term (WALT) & Unencumbered Asset Pool
+        counter_kpi: Net Debt / EBITDA, Top-Tenant Concentration & Maturity Ladder
+        why_paired: Pairs contract visibility with tenant solvency and near-term refinancing risk.
+        authoritative_source: ASC 842 Lessor Disclosures; Form 10-K Debt Footnote
+    enricher_keys: [epa_echo]
+    accounting_focus:
+      - Nareit FFO vs. AFFO / CAD Reconciliation
+      - ASC 842 Lessor Straight-Line Rent & Lease Rollover Schedule
+      - ASC 360 Real Estate Impairment & Development Interest Capitalization
+    routing_keywords:
+      - reit
+      - equity reit
+      - real estate investment trust
+      - data center reit
+      - industrial reit
+      - residential reit
+      - retail reit
+
+  reit_mortgage_bdc:
+    archetype_id: reit_mortgage_bdc
+    display_name: Mortgage REITs & Business Development Companies (BDCs)
+    gics_sector: Real Estate
+    sector_family: reits_real_estate
+    sub_model: reit_mortgage_bdc
+    limiting_step_prompts:
+      - Short-term repo / credit-facility funding spread, lender haircuts, and margin-call liquidity
+      - Prepayment convexity (CPR), interest-rate swap basis, and non-accrual credit migration
+      - Underlying CRE or middle-market borrower interest coverage and PIK income accumulation
+    paired_kpis:
+      - primary_kpi: Economic Return (Dividend + Change in NAV / BVPS)
+        counter_kpi: Net Interest Spread & Distributable Earnings / NII Coverage
+        why_paired: Prevents high headline dividend yields from masking steady book-value or NAV erosion.
+        authoritative_source: Form 10-K Portfolio & Repo Footnotes; BDC Schedule of Investments
+      - primary_kpi: Economic Leverage (incl. TBA Dollar Rolls & SBIC Debt)
+        counter_kpi: Unencumbered Liquidity vs. Margin-Call & Asset-Coverage Ratio
+        why_paired: Measures survival headroom during sudden repo spread widening or credit markdowns.
+        authoritative_source: Form 10-K Liquidity Footnotes; Investment Company Act Sec. 18
+      - primary_kpi: Portfolio Asset Yield & Constant Prepayment Rate (CPR)
+        counter_kpi: Non-Accrual Loans %, PIK % of Income, Watchlist & CECL Allowance
+        why_paired: Separates contractual coupon from realized cash collection and actual credit impairment.
+        authoritative_source: ASC 326 CECL; ASC 820 Level 3 Fair Value Schedule
+    enricher_keys: [cfpb]
+    accounting_focus:
+      - ASC 860 Repurchase Agreements & TBA Dollar Rolls
+      - ASC 815 Interest-Rate Swaps & ASC 820 Level 3 Loan Marks
+      - ASC 326 CECL Commercial Mortgage & PIK Income Recognition
+    routing_keywords:
+      - reit - mortgage
+      - mortgage reit
+      - bdc
+      - business development company
+      - specialty finance
+      - commercial mortgage
+
+  clinical_biotech:
+    archetype_id: clinical_biotech
+    display_name: Clinical-Stage & R&D-Intensive Biotechnology
+    gics_sector: Health Care
+    sector_family: biotech_pharma_life_sci
+    sub_model: clinical_biotech
+    limiting_step_prompts:
+      - Clinical trial enrollment pace, endpoint statistical attrition, and FDA/EMA review timelines
+      - CMC (Chemistry, Manufacturing & Controls) commercial scale-up and inspection readiness
+      - Non-dilutive cash runway relative to upcoming binary clinical readouts
+    paired_kpis:
+      - primary_kpi: Pipeline Phase Progression & Primary Readout Dates
+        counter_kpi: Trial Enrollment Completion & FDA Clinical Holds
+        why_paired: Grounds pipeline breadth against operational execution and regulatory safety stops.
+        authoritative_source: ClinicalTrials.gov v2; openFDA; Form 10-K Item 101
+      - primary_kpi: Cash & Marketable Securities Runway (Quarters)
+        counter_kpi: Quarterly Operating Cash Burn & R&D % of OpEx
+        why_paired: Tests whether liquid reserves carry assets past key milestones without forced dilution.
+        authoritative_source: Form 10-K / 10-Q Cash Flow & Liquidity Footnotes
+      - primary_kpi: Patent Composition-of-Matter Expiry & Exclusivity
+        counter_kpi: In-Licensed Milestone, Royalty & Co-Dev Obligations
+        why_paired: Maps net economic ownership after partner profit-splits and stacked royalties.
+        authoritative_source: ASC 808 Collaborative Arrangements; USPTO ODP; Item 101 IP
+    enricher_keys: [clinicaltrials, openfda, uspto_odp]
+    accounting_focus:
+      - ASC 730 R&D Expense & Clinical Trial CRO Accruals
+      - ASC 808 Collaborative, Milestone & Royalty Arrangements
+      - ASC 205-40 Going Concern & ATM / Shelf Equity Issuance
+    routing_keywords:
+      - biotechnology
+      - biotech
+      - clinical-stage
+      - gene therapy
+      - oncology therapeutics
+
+  commercial_pharma_medtech:
+    archetype_id: commercial_pharma_medtech
+    display_name: Commercial Pharmaceuticals, Biopharma, Life Sciences Tools & MedTech
+    gics_sector: Health Care
+    sector_family: biotech_pharma_life_sci
+    sub_model: commercial_pharma_medtech
+    limiting_step_prompts:
+      - Patent Loss of Exclusivity (LOE) cliffs and biosimilar/generic erosion timing
+      - Sterile fill-finish / CMC manufacturing capacity and FDA Form 483 quality compliance
+      - Payer formulary coverage, gross-to-net rebate pressure, and hospital procedure utilization
+    paired_kpis:
+      - primary_kpi: Top-Drug / Franchise Revenue %
+        counter_kpi: Patent LOE Schedule & Late-Stage Pipeline Replacement
+        why_paired: Measures revenue durability against known exclusivity cliffs.
+        authoritative_source: FDA Orange / Purple Book; Form 10-K Item 101 IP Tables
+      - primary_kpi: Unit / Prescription Volume & Installed-Base Placements
+        counter_kpi: Gross-to-Net Price Realization & Consumables Pull-Through
+        why_paired: Distinguishes physical demand and recurring utilization from PBM rebate noise.
+        authoritative_source: ASC 606 Variable Consideration; Item 303 MD&A
+      - primary_kpi: Manufacturing Output & Gross Margin
+        counter_kpi: FDA Form 483 Observations, Warning Letters & Product Recalls
+        why_paired: Flags quality-system breakdowns that can halt plant shipments or trigger consent decrees.
+        authoritative_source: openFDA Enforcement, Drugs@FDA, Device 510(k) & PMA
+    enricher_keys: [openfda, clinicaltrials, uspto_odp, epa_echo, osha]
+    accounting_focus:
+      - ASC 606 Gross-to-Net Rebate, Chargeback & 340B Accruals
+      - ASC 805 / ASC 350 Acquired IPR&D & Product-Rights Amortization
+      - ASC 808 Co-Development & Royalty-Sharing Arrangements
+    routing_keywords:
+      - drug manufacturers
+      - pharmaceutical
+      - biopharma
+      - medical devices
+      - medical instruments
+      - diagnostics & research
+      - life sciences tools
+
+  healthcare_providers:
+    archetype_id: healthcare_providers
+    display_name: Healthcare Providers, Managed Care Facilities & Medical Distributors
+    gics_sector: Health Care
+    sector_family: corporate_standard
+    sub_model: healthcare_providers
+    limiting_step_prompts:
+      - Clinical staffing availability vs. contract-labor wage inflation and medical cost utilization trend
+      - Commercial vs. Medicare/Medicaid payer reimbursement mix and CMS Star / V28 rate rules
+      - Facility utilization, supply-chain fill rates, and uncompensated-care collection
+    paired_kpis:
+      - primary_kpi: Same-Facility Adjusted Admissions / Enrollment Mix
+        counter_kpi: Revenue per Adjusted Admission / Medical Loss Ratio (MLR)
+        why_paired: Separates higher-acuity commercial volume from lower-margin payer mix or care-cost spikes.
+        authoritative_source: Form 10-K Item 303 MD&A; 45 CFR Part 158
+      - primary_kpi: Facility Operating Margin
+        counter_kpi: Contract Labor % of Salaries & Clinical Staff Turnover
+        why_paired: Exposes whether staffing shortages are forcing expensive temporary agency labor.
+        authoritative_source: Reg S-K Item 101 Human Capital; Item 303 MD&A
+      - primary_kpi: Days Sales Outstanding (DSO) & Days Claims Payable (DCP)
+        counter_kpi: Implicit Price Concessions, Uncompensated Care & Prior IBNR Development
+        why_paired: Audits revenue collectability, payer denial friction, and claims reserve adequacy.
+        authoritative_source: ASC 606 Healthcare Concessions; ASC 944 IBNR Rollforward
+    enricher_keys: [openfda, osha, epa_echo, cfpb]
+    accounting_focus:
+      - ASC 606 Implicit Price Concessions & Payer-Mix Disaggregation
+      - ASC 842 Hospital & Clinic Operating Lease Commitments
+      - ASC 450 Malpractice Reserves & ASC 944 Health Claims IBNR
+    routing_keywords:
+      - medical care facilities
+      - healthcare providers
+      - medical distribution
+      - pharmaceutical retailers
+      - health information services
+      - healthcare plans
+      - hospitals
+
+  saas_cloud:
+    archetype_id: saas_cloud
+    display_name: SaaS & Cloud Software
+    gics_sector: Information Technology
+    sector_family: software_cloud_saas
+    sub_model: saas_cloud
+    limiting_step_prompts:
+      - Enterprise sales ramp, quota capacity, and multi-product expansion velocity
+      - Gross logo retention vs. seat/usage expansion inside existing customer cohorts
+      - Cloud hosting and AI inference cost per unit of ARR vs. R&D reliability debt
+    paired_kpis:
+      - primary_kpi: ARR & Net New ARR
+        counter_kpi: Net Revenue Retention (NRR) & Gross Revenue Retention (GRR)
+        why_paired: Separates durable installed-base compounding from top-of-funnel spend masking churn.
+        authoritative_source: ASC 606-10-50-13; SEC Release 33-10751
+      - primary_kpi: cRPO & Total RPO Backlog
+        counter_kpi: Magic Number & CAC Payback (Months)
+        why_paired: Tests whether contracted backlog growth is earned at repeatable sales efficiency.
+        authoritative_source: ASC 606-10-50-13; Form 10-K Item 303 MD&A
+      - primary_kpi: Subscription vs. Services Gross Margin
+        counter_kpi: SBC % of Revenue & FCF ex-SBC Margin
+        why_paired: Prevents equity compensation from disguising true operating cash conversion.
+        authoritative_source: ASC 718; SEC Reg G & Item 10(e)
+    enricher_keys: [github, statuspage, hn_algolia, stackexchange, uspto_odp, itunes]
+    accounting_focus:
+      - ASC 606 RPO & Deferred Revenue Float
+      - ASC 340-40 Capitalized Sales Commissions
+      - ASC 718 Share-Based Compensation & Tax-Withholding Cash Outflows
+    routing_keywords:
+      - software
+      - software - application
+      - software - infrastructure
+      - cloud
+      - saas
+      - cybersecurity
+      - enterprise software
+
+  semis_wfe:
+    archetype_id: semis_wfe
+    display_name: Semiconductors, Foundries, WFE & Hardware Tech
+    gics_sector: Information Technology
+    sector_family: semis_hardware_tech
+    sub_model: semis_wfe
+    limiting_step_prompts:
+      - Leading-edge foundry wafer and advanced packaging (CoWoS / HBM) capacity allocation
+      - Fab utilization against heavy fixed depreciation and multi-year CapEx commitments
+      - Channel inventory digestion across hyperscalers, OEMs, and electronics distributors
+    paired_kpis:
+      - primary_kpi: Fab Utilization & Leading-Edge Node Mix
+        counter_kpi: Gross Margin & Fixed Depreciation Absorption
+        why_paired: Shows how volume swings amplify unit cost through fixed fab overhead.
+        authoritative_source: Form 10-K Item 303 MD&A & Property/Equipment Footnotes
+      - primary_kpi: Book-to-Bill Ratio & Order Backlog / Lead Times
+        counter_kpi: Days Sales of Inventory (DSI) & Distributor Channel Weeks
+        why_paired: Detects double-ordering peaks before downstream inventory gluts trigger order cuts.
+        authoritative_source: Form 10-K Raw / WIP / Finished Goods Inventory Notes
+      - primary_kpi: Architecture / Platform Revenue Growth
+        counter_kpi: Foundry & Single-Source Substrate Concentration + Prepayments
+        why_paired: Exposes geopolitical and sole-source supply bottlenecks capping physical shipment growth.
+        authoritative_source: ASC 275 Concentration Risks; Item 601(b)(10) Supply Contracts
+    enricher_keys: [uspto_odp, github, hn_algolia, epa_echo, osha]
+    accounting_focus:
+      - ASC 330 Raw / WIP / Finished Inventory & Excess Write-Downs
+      - ASC 360 Fab Equipment Useful-Life Changes & CapEx Commitments
+      - ASC 275 Sole-Source Foundry & Customer Concentration
+    routing_keywords:
+      - semiconductor
+      - semiconductors
+      - semiconductor equipment
+      - foundry
+      - solar
+      - computer hardware
+      - communication equipment
+      - electronic components
+
+  marketplace_network:
+    archetype_id: marketplace_network
+    display_name: Marketplaces, Digital Platforms, Media & Payment Networks
+    gics_sector: Communication Services
+    sector_family: software_cloud_saas
+    sub_model: marketplace_network
+    limiting_step_prompts:
+      - Two-sided liquidity density across buyers/users and sellers/merchants
+      - Auction yield and net take-rate ceiling before disintermediation or regulatory pushback
+      - Trust, fraud, chargeback, and distribution-rail default placement economics
+    paired_kpis:
+      - primary_kpi: GMV / GTV / TPV
+        counter_kpi: Net Take Rate (Net Revenue / Volume)
+        why_paired: Exposes volume bought via fee cuts, rebates, or low-margin mix shifts.
+        authoritative_source: ASC 606 Principal vs. Agent Rules; Item 303 MD&A
+      - primary_kpi: Active Buyers / DAU & MAU
+        counter_kpi: Active Sellers / Merchants & Cohort Churn
+        why_paired: Confirms two-sided network health rather than one-sided subsidized traffic.
+        authoritative_source: Item 303 MD&A; SEC Release 33-10751
+      - primary_kpi: Contribution Margin After Incentives & Ad Impressions
+        counter_kpi: Price-per-Ad / ARPU & SBC % of Revenue
+        why_paired: Audits unit pricing power and profitability after coupons, contra-revenue, and dilution.
+        authoritative_source: ASC 606 Contra-Revenue; ASC 718
+    enricher_keys: [itunes, github, statuspage, hn_algolia, stackexchange, uspto_odp, cfpb]
+    accounting_focus:
+      - ASC 606 Principal vs. Agent (Gross vs. Net Revenue)
+      - ASC 606 Customer Incentives & Contra-Revenue
+      - ASC 718 Share-Based Compensation & ASC 280 Segment Expenses
+    routing_keywords:
+      - internet content & information
+      - internet retail
+      - interactive media
+      - electronic gaming
+      - entertainment
+      - financial data & stock exchanges
+      - stock exchanges
+      - payment networks
+      - travel services
+      - advertising agencies
+
+  energy_upstream_integrated:
+    archetype_id: energy_upstream_integrated
+    display_name: Upstream Oil & Gas, Integrated Majors, Refining & Oilfield Services
+    gics_sector: Energy
+    sector_family: energy_mining_materials
+    sub_model: energy_upstream_integrated
+    limiting_step_prompts:
+      - Economic proved-reserve replacement, basin decline rates, and multi-year permitting
+      - Breakeven lifting / finding-and-development cost position on the global supply curve
+      - Capital-cycle reinvestment discipline and downstream refining crack-spread exposure
+    paired_kpis:
+      - primary_kpi: 1P Proved Reserves & Production Volume (BOE/d)
+        counter_kpi: Reserve Replacement Ratio & Reserve Life Index
+        why_paired: Tests whether current production is liquidating finite inventory without economic replacement.
+        authoritative_source: Reg S-K Subpart 1200; ASC 932 Oil & Gas Disclosures
+      - primary_kpi: Realized Hydrocarbon Price & Hedge Book
+        counter_kpi: Lifting Cash Cost per BOE & Finding-and-Development (F&D) Cost
+        why_paired: Isolates structural low-cost acreage quality from windfall spot commodity pricing.
+        authoritative_source: Reg S-K Subpart 1200; EIA API v2
+      - primary_kpi: Operating Cash Flow & Reinvestment Rate (CapEx / CFO)
+        counter_kpi: Asset Retirement Obligations (ARO) & Environmental / Safety Incidents
+        why_paired: Checks whether free cash flow defers plugging, decommissioning, or plant safety liabilities.
+        authoritative_source: ASC 410-20 ARO; EPA ECHO / TRI; DOL OSHA
+    enricher_keys: [eia, epa_echo, osha]
+    accounting_focus:
+      - Reg S-K Subpart 1200 Standardized Measure & Reserve Rollforward
+      - ASC 932 Successful-Efforts vs. Full-Cost Accounting
+      - ASC 410-20 Asset Retirement & Environmental Remediation Liabilities
+    routing_keywords:
+      - oil & gas integrated
+      - oil & gas e&p
+      - oil & gas refining
+      - oil & gas equipment & services
+      - oil & gas drilling
+      - oil & gas
+      - thermal coal
+
+  energy_midstream:
+    archetype_id: energy_midstream
+    display_name: Energy Midstream, Pipelines, Gathering & LNG Infrastructure
+    gics_sector: Energy
+    sector_family: energy_mining_materials
+    sub_model: energy_midstream
+    limiting_step_prompts:
+      - Pipeline rights-of-way, FERC / federal permitting, and basin takeaway utilization
+      - Fee-based minimum-volume commitment (MVC) mix vs. commodity-spread exposure
+      - Leverage ceilings, refinancing ladder, and distributable cash flow (DCF) distribution coverage
+    paired_kpis:
+      - primary_kpi: Contracted Pipeline / Terminal Throughput Volume
+        counter_kpi: Fee-Based / Take-or-Pay Margin % & Weighted-Average Contract Tenor
+        why_paired: Separates durable contracted infrastructure cash flows from unhedged commodity processing.
+        authoritative_source: Form 10-K Item 303 MD&A; ASC 606 MVC Disclosures
+      - primary_kpi: Distributable Cash Flow (DCF) & Free Cash Flow After Distributions
+        counter_kpi: Maintenance vs. Growth CapEx Split & Distribution Coverage Ratio
+        why_paired: Verifies whether shareholder distributions are self-funded without external unit issuance.
+        authoritative_source: Form 10-K Cash Flow & Non-GAAP Reconciliation
+      - primary_kpi: Basin Counterparty Concentration & Investment-Grade Customer %
+        counter_kpi: Consolidated Net Debt / Adjusted EBITDA & Maturity Wall
+        why_paired: Pairs shipper credit quality against balance-sheet refinancing risk across cycles.
+        authoritative_source: ASC 275 Concentration Risks; Form 10-K Debt Footnote
+    enricher_keys: [eia, epa_echo, osha]
+    accounting_focus:
+      - ASC 606 Minimum-Volume Take-or-Pay & Deficiency Revenue
+      - ASC 360 / ASC 323 Equity-Method Pipeline JV Distributions
+      - ASC 842 Right-of-Way Leases & ASC 410-20 Pipeline ARO
+    routing_keywords:
+      - oil & gas midstream
+      - midstream
+      - pipelines
+      - lng infrastructure
+      - gathering & processing
+
+  metals_mining_materials:
+    archetype_id: metals_mining_materials
+    display_name: Metals, Mining, Bulk Chemicals & Commodity Materials
+    gics_sector: Materials
+    sector_family: energy_mining_materials
+    sub_model: metals_mining_materials
+    limiting_step_prompts:
+      - Ore grade trajectory, reserve life, mine permitting, and sovereign royalty stability
+      - Position on the global All-In Sustaining Cost (AISC) or feedstock cost curve
+      - Multi-year smelter/mine CapEx execution and tailings / reclamation liability discipline
+    paired_kpis:
+      - primary_kpi: Proven & Probable Reserves & Payable Production Volume
+        counter_kpi: Ore Grade Trend, Strip Ratio & Reserve Replacement
+        why_paired: Tracks geological depletion and rising physical extraction intensity over mine life.
+        authoritative_source: Reg S-K Subpart 1300 (S-K 1300); NI 43-101 / JORC
+      - primary_kpi: Realized Metal / Material Price
+        counter_kpi: All-In Sustaining Cost (AISC) / C1 Cash Cost per Unit
+        why_paired: Isolates Tier-1 low-cost assets from marginal producers dependent on cycle peaks.
+        authoritative_source: Reg S-K Subpart 1300; World Gold Council AISC Standard
+      - primary_kpi: Operating Cash Flow & Sustaining CapEx Intensity
+        counter_kpi: Closure / Reclamation ARO & Jurisdictional Royalty / Tax Leakage
+        why_paired: Ensures headline cash margins account for environmental closure and sovereign fiscal share.
+        authoritative_source: ASC 410-20 ARO; EPA ECHO; DOL OSHA
+    enricher_keys: [epa_echo, osha, eia]
+    accounting_focus:
+      - Reg S-K Subpart 1300 Mineral Reserve & Resource Tables
+      - ASC 930 / IFRIC 20 Stripping Costs in Production Phase
+      - ASC 410-20 Mine Closure, Tailings & Reclamation Liabilities
+    routing_keywords:
+      - metals & mining
+      - copper
+      - gold
+      - silver
+      - steel
+      - aluminum
+      - mining
+      - chemicals
+      - agricultural inputs
+      - coking coal
+      - uranium
+      - building materials
+      - paper & paper products
+      - lumber & wood
+
+  regulated_utility:
+    archetype_id: regulated_utility
+    display_name: Regulated Electric, Gas & Water Utilities
+    gics_sector: Utilities
+    sector_family: utilities_telecom_infra
+    sub_model: regulated_utility
+    limiting_step_prompts:
+      - State PUC and FERC rate-case approval cadence and authorized vs. earned ROE lag
+      - Grid transmission, interconnection, and generation CapEx execution on budget
+      - Wildfire/storm liability containment and investment-grade FFO/Debt headroom
+    paired_kpis:
+      - primary_kpi: Regulated Rate Base & Historical Growth
+        counter_kpi: Authorized vs. Earned ROE (Regulatory Lag)
+        why_paired: Tests whether heavy CapEx actually earns its allowed return or leaks to cost inflation.
+        authoritative_source: FERC Form 1; State PUC Rate Orders; Form 10-K
+      - primary_kpi: Allowed Equity Layer & Pending Rate Cases
+        counter_kpi: Fuel & Purchased-Power Pass-Through Trackers
+        why_paired: Audits balance-sheet protection from fuel price spikes and delayed cost recovery.
+        authoritative_source: ASC 980 Regulatory Assets & Liabilities
+      - primary_kpi: Load Mix (Residential, Commercial, Industrial / Data Center)
+        counter_kpi: FFO / Debt & External Equity Issuance Dilution
+        why_paired: Balances secular load growth against credit-rating thresholds and funding needs.
+        authoritative_source: Form 10-K Liquidity & Regulatory Notes; EIA API v2
+    enricher_keys: [eia, epa_echo, osha]
+    accounting_focus:
+      - ASC 980 Regulated Operations (Regulatory Assets & Liabilities)
+      - FERC Form 1 & State PUC Rate-Base Reconciliation
+      - ASC 410 / ASC 450 Environmental, Nuclear Decommissioning & Wildfire
+    routing_keywords:
+      - utilities
+      - regulated electric
+      - regulated gas
+      - regulated water
+      - independent power
+      - diversified utilities
+
+  telecom_towers_cable:
+    archetype_id: telecom_towers_cable
+    display_name: Telecom Carriers, Cable Broadband & Wireless Infrastructure
+    gics_sector: Communication Services
+    sector_family: utilities_telecom_infra
+    sub_model: telecom_towers_cable
+    limiting_step_prompts:
+      - Network, fiber, and spectrum CapEx execution against subscriber penetration velocity
+      - Monthly postpaid/broadband subscriber churn vs. promotional handset or bundle subsidies
+      - Balance-sheet leverage ceilings and free-cash-flow dividend coverage
+    paired_kpis:
+      - primary_kpi: Postpaid Phone / Broadband Net Adds & Fiber Passings
+        counter_kpi: Monthly Subscriber Churn & Acquisition Cost per Gross Add
+        why_paired: Separates durable network market-share gains from subsidized promotional churn.
+        authoritative_source: Form 10-K Item 303 MD&A; SEC Release 33-10751
+      - primary_kpi: ARPU / ARPA & Tenancy Ratio
+        counter_kpi: Network CapEx % of Revenue & FCF Dividend Coverage
+        why_paired: Checks whether network monetization covers ongoing maintenance and capital returns.
+        authoritative_source: Form 10-K Cash Flow & CapEx Disclosures
+      - primary_kpi: Spectrum License Useful Life & Contracted Escalators
+        counter_kpi: Net Debt / EBITDA & Debt Maturity Ladder
+        why_paired: Pairs long-lived asset duration against refinancing risk across rate regimes.
+        authoritative_source: Form 10-K Debt, Intangible & Lease Footnotes
+    enricher_keys: [cfpb, statuspage]
+    accounting_focus:
+      - ASC 350 Indefinite-Lived Spectrum & Franchise Intangibles
+      - ASC 606 Bundled Handset/Service Allocation & Deferred Costs
+      - ASC 842 Cell-Tower, Fiber & Right-of-Way Lease Liabilities
+    routing_keywords:
+      - telecom
+      - telecom services
+      - wireless
+      - cable
+      - broadband
+      - wireless infrastructure
+
+  defense_aerospace_govcon:
+    archetype_id: defense_aerospace_govcon
+    display_name: Defense Primes, Aerospace OEMs & Government Contractors
+    gics_sector: Industrials
+    sector_family: industrials_defense_transport
+    sub_model: defense_aerospace_govcon
+    limiting_step_prompts:
+      - Funded defense/civil backlog conversion, sole-source tier-2/3 castings, and engine/airframe rate ramps
+      - Fixed-price development contract overrun risk vs. cost-plus reimbursement mix
+      - Sovereign budget authorization cadence, export controls, and aftermarket flight-hour attach
+    paired_kpis:
+      - primary_kpi: Funded vs. Unfunded Backlog & Book-to-Bill Ratio
+        counter_kpi: Contract Assets (Unbilled AR) & EAC Margin Adjustments
+        why_paired: Detects fixed-price cost overruns or percentage-of-completion revenue ahead of cash.
+        authoritative_source: ASC 606 Over-Time Contract Accounting; USAspending.gov
+      - primary_kpi: Fixed-Price vs. Cost-Plus Revenue Mix
+        counter_kpi: Segment Operating Margin & Cash Conversion (CFO / Net Income)
+        why_paired: Surfaces margin compression risk from inflation-exposed fixed-price development lots.
+        authoritative_source: Form 10-K Item 303 MD&A & Government Contract Footnotes
+      - primary_kpi: Installed Fleet / Aftermarket Services Mix
+        counter_kpi: Program Concentration (% Revenue) & FAA / DoD Quality Holds
+        why_paired: Balances high-margin recurring spare-parts annuity against single-program risk.
+        authoritative_source: ASC 275 Concentration Risks; Form 10-K Item 101
+    enricher_keys: [usaspending, osha, epa_echo, uspto_odp]
+    accounting_focus:
+      - ASC 606 Over-Time EAC (Estimate-at-Completion) Cumulative Catch-Ups
+      - FAR / CAS Government Cost Accounting & Pension Recovery
+      - ASC 275 Sovereign Program Concentration & Progress Payments
+    routing_keywords:
+      - aerospace & defense
+      - defense
+      - aerospace
+      - government contractor
+      - govcon
+      - defense primes
+
+  industrial_capital_goods:
+    archetype_id: industrial_capital_goods
+    display_name: Industrial Capital Goods, Automation, Specialty Materials & B2B Services
+    gics_sector: Industrials
+    sector_family: industrials_defense_transport
+    sub_model: industrial_capital_goods
+    limiting_step_prompts:
+      - Order-book conversion, precision supply-chain lead times, and plant capacity utilization
+      - Organic price realization vs. raw-material, freight, and skilled-labor inflation
+      - Recurring aftermarket parts attach or billable consultant utilization vs. attrition
+    paired_kpis:
+      - primary_kpi: Organic Revenue Growth (Price vs. Volume)
+        counter_kpi: Gross & Operating Margin Bridge
+        why_paired: Separates true volume share gains and pricing power from M&A roll-ups or inflation pass-through.
+        authoritative_source: Form 10-K Item 303 MD&A; ASC 280 / ASU 2023-07
+      - primary_kpi: Book-to-Bill Ratio & Order Backlog
+        counter_kpi: Working Capital % of Sales & Cash Conversion (CFO / EBITDA)
+        why_paired: Catches channel stuffing or rising inventory/receivables absorbing reported operating profit.
+        authoritative_source: Form 10-K Cash Flow & Working Capital Disclosures
+      - primary_kpi: Aftermarket / Services Mix or Billable Utilization
+        counter_kpi: Workforce Attrition, OSHA Safety Rate & Serial M&A Goodwill %
+        why_paired: Links recurring service resilience to operational execution and acquisition discipline.
+        authoritative_source: Reg S-K Item 101 Human Capital; DOL OSHA; ASC 350
+    enricher_keys: [osha, epa_echo, uspto_odp, github]
+    accounting_focus:
+      - ASC 606 Over-Time Equipment & Multi-Year Service Contracts
+      - ASC 330 / ASC 360 Manufacturing Inventory & Fixed Capacity
+      - ASC 805 / ASC 350 Serial M&A Goodwill & Impairment History
+    routing_keywords:
+      - machinery
+      - electrical equipment
+      - industrial distribution
+      - conglomerates
+      - engineering & construction
+      - building products
+      - specialty chemicals
+      - industrial gases
+      - consulting services
+      - it services
+      - information technology services
+      - waste management
+      - packaging & containers
+      - scientific & technical instruments
+      - metal fabrication
+      - tools & accessories
+
+  autos_transport_cyclical:
+    archetype_id: autos_transport_cyclical
+    display_name: Automobiles, EVs, Railroads, Freight, Airlines, Shipping & Homebuilders
+    gics_sector: Consumer Discretionary
+    sector_family: industrials_defense_transport
+    sub_model: autos_transport_cyclical
+    limiting_step_prompts:
+      - Factory assembly, rail/fleet utilization, or land-lot throughput vs. fixed operating leverage
+      - Rate-sensitive order backlog, cancellation rates, and dealer/channel inventory overhang
+      - Warranty, safety-recall, union labor-contract, and fuel/input cost volatility
+    paired_kpis:
+      - primary_kpi: Unit Deliveries / Closings / Load Factor / Operating Ratio
+        counter_kpi: Average Selling Price (ASP) / RASM vs. CASM
+        why_paired: Reveals whether volume is defended by discounting, incentives, or sub-par yields.
+        authoritative_source: Form 10-K Item 303 MD&A; SEC Release 33-10751
+      - primary_kpi: Order Backlog / Units Under Contract
+        counter_kpi: Cancellation Rate & Dealer / Finished-Goods DSI
+        why_paired: Separates firm customer demand from speculative orders evaporating in rate shifts.
+        authoritative_source: Form 10-K Backlog & Inventory Footnotes
+      - primary_kpi: Gross Margin per Unit / Vehicle
+        counter_kpi: Warranty Accrual per Unit & NHTSA Recall Campaigns
+        why_paired: Checks if cost-cutting or rapid model ramps create delayed recall and warranty liabilities.
+        authoritative_source: ASC 460 Product Warranties; NHTSA Recalls API
+    enricher_keys: [nhtsa, epa_echo, osha, uspto_odp]
+    accounting_focus:
+      - ASC 460 Product Warranty & Recall Accrual Rollforwards
+      - ASC 330 Finished-Goods / Land Inventory Impairment & Floorplan
+      - ASC 842 Aircraft, Vessel, Railcar & Factory Operating Leases
+    routing_keywords:
+      - auto manufacturers
+      - auto parts
+      - automobiles
+      - automotive
+      - airlines
+      - railroads
+      - trucking
+      - integrated freight & logistics
+      - marine shipping
+      - residential construction
+      - homebuilding
+      - recreational vehicles
+
+  retail_brands_restaurants:
+    archetype_id: retail_brands_restaurants
+    display_name: Retail, Consumer Hardware, Warehouse Clubs, Restaurants & Consumer Brands
+    gics_sector: Consumer Discretionary
+    sector_family: corporate_standard
+    sub_model: retail_brands_restaurants
+    limiting_step_prompts:
+      - Four-wall store or restaurant unit economics and new-unit cash payback
+      - Inventory turns and markdown/shrinkage control without losing in-stock availability
+      - Brand pricing power vs. traffic elasticity, channel mix, and fulfillment cost
+    paired_kpis:
+      - primary_kpi: Same-Store / Comp Sales (Traffic vs. Ticket)
+        counter_kpi: Gross Margin & Markdown / Shrinkage Rate
+        why_paired: Distinguishes organic foot-traffic demand from price hikes or margin-eroding promotions.
+        authoritative_source: Form 10-K Item 303 MD&A; SEC Release 33-10751
+      - primary_kpi: Net Store Count Rollforward & New-Store Payback
+        counter_kpi: Sales per Sq Ft / AUV & Four-Wall Operating Margin
+        why_paired: Prevents unit expansion from diluting store productivity and return on invested capital.
+        authoritative_source: Reg S-K Item 102 Properties; ASC 842 Lease Notes
+      - primary_kpi: Inventory Turns / DIO
+        counter_kpi: Omnichannel, Private-Label & Franchise vs. Owned Mix
+        why_paired: Monitors working-capital efficiency as channel and brand-ownership structures evolve.
+        authoritative_source: ASC 330 Inventory; ASC 606 Loyalty & Franchise Notes
+    enricher_keys: [itunes, osha, epa_echo, uspto_odp]
+    accounting_focus:
+      - ASC 842 Store & Restaurant Operating Lease Liabilities
+      - ASC 330 Retail Inventory Valuation & Shrinkage Reserves
+      - ASC 606 Loyalty Programs, Gift-Card Breakage & Franchise Fees
+    routing_keywords:
+      - consumer electronics
+      - restaurants
+      - lodging
+      - resorts & casinos
+      - apparel
+      - footwear
+      - luxury goods
+      - specialty retail
+      - department stores
+      - discount stores
+      - grocery stores
+      - home improvement retail
+      - household & personal products
+      - beverages
+      - packaged foods
+      - tobacco
+      - food distribution
+
+ticker_overrides:
+  V: marketplace_network
+  MA: marketplace_network
+  PYPL: marketplace_network
+  CME: marketplace_network
+  ICE: marketplace_network
+  SPGI: marketplace_network
+  MCO: marketplace_network
+  MSCI: marketplace_network
+  0388.HK: marketplace_network
+  AMZN: marketplace_network
+  GOOGL: marketplace_network
+  GOOG: marketplace_network
+  META: marketplace_network
+  BABA: marketplace_network
+  9988.HK: marketplace_network
+  0700.HK: marketplace_network
+  3690.HK: marketplace_network
+  MELI: marketplace_network
+  BKNG: marketplace_network
+  ABNB: marketplace_network
+  UBER: marketplace_network
+  NFLX: marketplace_network
+  SONY: marketplace_network
+  6758.T: marketplace_network
+  MSFT: saas_cloud
+  CRM: saas_cloud
+  NOW: saas_cloud
+  CRWD: saas_cloud
+  INTU: saas_cloud
+  NVDA: semis_wfe
+  ARM: semis_wfe
+  TSM: semis_wfe
+  2330.TW: semis_wfe
+  ASML: semis_wfe
+  ASML.AS: semis_wfe
+  AVGO: semis_wfe
+  AMD: semis_wfe
+  JPM: bank_depository
+  HSBC: bank_depository
+  HSBA.L: bank_depository
+  0005.HK: bank_depository
+  MUFG: bank_depository
+  8306.T: bank_depository
+  AXP: bank_depository
+  COF: bank_depository
+  BRK-B: insurance_carrier
+  BRK.B: insurance_carrier
+  BRK-A: insurance_carrier
+  BRK.A: insurance_carrier
+  BLK: asset_wealth_manager
+  KKR: asset_wealth_manager
+  BX: asset_wealth_manager
+  GS: asset_wealth_manager
+  MS: asset_wealth_manager
+  SCHW: asset_wealth_manager
+  IBKR: asset_wealth_manager
+  EQIX: reit_equity
+  PLD: reit_equity
+  AMT: reit_equity
+  DLR: reit_equity
+  O: reit_equity
+  SPG: reit_equity
+  NLY: reit_mortgage_bdc
+  AGNC: reit_mortgage_bdc
+  ARCC: reit_mortgage_bdc
+  AZN: commercial_pharma_medtech
+  AZN.L: commercial_pharma_medtech
+  NVO: commercial_pharma_medtech
+  NOVO-B.CO: commercial_pharma_medtech
+  LLY: commercial_pharma_medtech
+  JNJ: commercial_pharma_medtech
+  ABBV: commercial_pharma_medtech
+  MRK: commercial_pharma_medtech
+  ISRG: commercial_pharma_medtech
+  TMO: commercial_pharma_medtech
+  MRNA: clinical_biotech
+  UNH: healthcare_providers
+  CVS: healthcare_providers
+  HCA: healthcare_providers
+  XOM: energy_upstream_integrated
+  CVX: energy_upstream_integrated
+  SHEL: energy_upstream_integrated
+  SHEL.L: energy_upstream_integrated
+  EPD: energy_midstream
+  ET: energy_midstream
+  FCX: metals_mining_materials
+  NEM: metals_mining_materials
+  BHP: metals_mining_materials
+  RIO: metals_mining_materials
+  TM: autos_transport_cyclical
+  7203.T: autos_transport_cyclical
+  TSLA: autos_transport_cyclical
+  DAL: autos_transport_cyclical
+  UNP: autos_transport_cyclical
+  NEE: regulated_utility
+  DUK: regulated_utility
+  TMUS: telecom_towers_cable
+  VZ: telecom_towers_cable
+  LMT: defense_aerospace_govcon
+  RTX: defense_aerospace_govcon
+  NOC: defense_aerospace_govcon
+  BA: defense_aerospace_govcon
+  AAPL: retail_brands_restaurants
+  1810.HK: retail_brands_restaurants
+  COST: retail_brands_restaurants
+  WMT: retail_brands_restaurants
+  MCD: retail_brands_restaurants
+  SBUX: retail_brands_restaurants
+  NKE: retail_brands_restaurants
+  LIN: industrial_capital_goods
+  GE: defense_aerospace_govcon
+  CAT: industrial_capital_goods
+  ACN: industrial_capital_goods
+
+sector_fallbacks:
+  technology: saas_cloud
+  information technology: saas_cloud
+  communication services: marketplace_network
+  financial services: bank_depository
+  financials: bank_depository
+  real estate: reit_equity
+  healthcare: commercial_pharma_medtech
+  health care: commercial_pharma_medtech
+  energy: energy_upstream_integrated
+  basic materials: metals_mining_materials
+  materials: metals_mining_materials
+  utilities: regulated_utility
+  consumer cyclical: retail_brands_restaurants
+  consumer discretionary: retail_brands_restaurants
+  consumer defensive: retail_brands_restaurants
+  consumer staples: retail_brands_restaurants
+  industrials: industrial_capital_goods

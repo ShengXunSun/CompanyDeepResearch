@@ -1,0 +1,2817 @@
+{
+  "$defs": {
+    "ArenaEntry": {
+      "properties": {
+        "is_target": {
+          "default": false,
+          "title": "Is Target",
+          "type": "boolean"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "share_pct": {
+          "title": "Share Pct",
+          "type": "number"
+        },
+        "yoy_pp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yoy Pp"
+        }
+      },
+      "required": [
+        "name",
+        "share_pct"
+      ],
+      "title": "ArenaEntry",
+      "type": "object"
+    },
+    "AssetAnatomy": {
+      "properties": {
+        "accumulated_depreciation": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accumulated Depreciation"
+        },
+        "as_of": {
+          "default": "",
+          "title": "As Of",
+          "type": "string"
+        },
+        "cip_pct_of_gross_ppe": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cip Pct Of Gross Ppe"
+        },
+        "currency": {
+          "default": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
+        "current_assets_breakdown": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AssetComponent"
+          },
+          "title": "Current Assets Breakdown",
+          "type": "array"
+        },
+        "current_assets_total": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Assets Total"
+        },
+        "estimated_remaining_life_yrs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Estimated Remaining Life Yrs"
+        },
+        "facilities": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PhysicalFacility"
+          },
+          "title": "Facilities",
+          "type": "array"
+        },
+        "gross_ppe": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gross Ppe"
+        },
+        "inventory_breakdown": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AssetComponent"
+          },
+          "title": "Inventory Breakdown",
+          "type": "array"
+        },
+        "net_ppe": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Net Ppe"
+        },
+        "non_current_assets_total": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Non Current Assets Total"
+        },
+        "non_current_breakdown": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AssetComponent"
+          },
+          "title": "Non Current Breakdown",
+          "type": "array"
+        },
+        "ppe_breakdown": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AssetComponent"
+          },
+          "title": "Ppe Breakdown",
+          "type": "array"
+        },
+        "ppe_depreciated_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ppe Depreciated Pct"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "total_assets": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total Assets"
+        }
+      },
+      "title": "AssetAnatomy",
+      "type": "object"
+    },
+    "AssetComponent": {
+      "properties": {
+        "carrying_amount": {
+          "title": "Carrying Amount",
+          "type": "number"
+        },
+        "category": {
+          "enum": [
+            "current_asset",
+            "inventory_tier",
+            "ppe_class",
+            "non_current_asset"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "pct_of_total_assets": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pct Of Total Assets"
+        },
+        "prov_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prov Id"
+        },
+        "yoy_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yoy Pct"
+        }
+      },
+      "required": [
+        "category",
+        "name",
+        "carrying_amount"
+      ],
+      "title": "AssetComponent",
+      "type": "object"
+    },
+    "BitemporalFact": {
+      "properties": {
+        "as_reported_value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Reported Value"
+        },
+        "currency": {
+          "default": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
+        "fact_id": {
+          "title": "Fact Id",
+          "type": "string"
+        },
+        "filed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filed At"
+        },
+        "filing_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filing Id"
+        },
+        "is_restated": {
+          "default": false,
+          "title": "Is Restated",
+          "type": "boolean"
+        },
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "period_end": {
+          "title": "Period End",
+          "type": "string"
+        },
+        "period_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Period Start"
+        },
+        "period_type": {
+          "enum": [
+            "FY",
+            "Q1",
+            "Q2",
+            "Q3",
+            "Q4",
+            "H1",
+            "9M",
+            "LTM",
+            "INSTANT"
+          ],
+          "title": "Period Type",
+          "type": "string"
+        },
+        "prov_id": {
+          "title": "Prov Id",
+          "type": "string"
+        },
+        "taxonomy": {
+          "default": "unknown",
+          "title": "Taxonomy",
+          "type": "string"
+        },
+        "ticker": {
+          "title": "Ticker",
+          "type": "string"
+        },
+        "unit": {
+          "default": "raw",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "fact_id",
+        "ticker",
+        "metric",
+        "value",
+        "period_end",
+        "period_type",
+        "prov_id"
+      ],
+      "title": "BitemporalFact",
+      "type": "object"
+    },
+    "BoardDirector": {
+      "properties": {
+        "classification": {
+          "title": "Classification",
+          "type": "string"
+        },
+        "committees": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Committees",
+          "type": "array"
+        },
+        "independence_note": {
+          "default": "",
+          "title": "Independence Note",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "pedigree": {
+          "default": "",
+          "title": "Pedigree",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "classification"
+      ],
+      "title": "BoardDirector",
+      "type": "object"
+    },
+    "CapexCommitment": {
+      "properties": {
+        "amount": {
+          "default": "",
+          "title": "Amount",
+          "type": "string"
+        },
+        "funding_source": {
+          "default": "",
+          "title": "Funding Source",
+          "type": "string"
+        },
+        "project": {
+          "title": "Project",
+          "type": "string"
+        },
+        "purpose": {
+          "default": "",
+          "title": "Purpose",
+          "type": "string"
+        },
+        "source_citation": {
+          "default": "",
+          "title": "Source Citation",
+          "type": "string"
+        },
+        "timeframe": {
+          "default": "",
+          "title": "Timeframe",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "title": "CapexCommitment",
+      "type": "object"
+    },
+    "CapitalPlan": {
+      "properties": {
+        "as_of": {
+          "default": "",
+          "title": "As Of",
+          "type": "string"
+        },
+        "capex_projects": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CapexCommitment"
+          },
+          "title": "Capex Projects",
+          "type": "array"
+        },
+        "contractual_capex_commitments": {
+          "default": "",
+          "title": "Contractual Capex Commitments",
+          "type": "string"
+        },
+        "covenant_headroom_note": {
+          "default": "",
+          "title": "Covenant Headroom Note",
+          "type": "string"
+        },
+        "disclosed_capex_guidance": {
+          "default": "",
+          "title": "Disclosed Capex Guidance",
+          "type": "string"
+        },
+        "financing_plans": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FinancingPlan"
+          },
+          "title": "Financing Plans",
+          "type": "array"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "sources_vs_uses_note": {
+          "default": "",
+          "title": "Sources Vs Uses Note",
+          "type": "string"
+        },
+        "undrawn_credit_facilities": {
+          "default": "",
+          "title": "Undrawn Credit Facilities",
+          "type": "string"
+        }
+      },
+      "title": "CapitalPlan",
+      "type": "object"
+    },
+    "CapitalStructure": {
+      "properties": {
+        "broad_cash_as_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Broad Cash As Of"
+        },
+        "broad_cash_resources": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Broad Cash Resources"
+        },
+        "credit_ratings": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Credit Ratings",
+          "type": "array"
+        },
+        "dilution_note": {
+          "default": "",
+          "title": "Dilution Note",
+          "type": "string"
+        },
+        "latest_interim_bs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InterimBalanceSheet"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "maturity_buckets": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MaturityBucket"
+          },
+          "title": "Maturity Buckets",
+          "type": "array"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "summary_badges": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Summary Badges",
+          "type": "array"
+        },
+        "tranches": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DebtTranche"
+          },
+          "title": "Tranches",
+          "type": "array"
+        }
+      },
+      "title": "CapitalStructure",
+      "type": "object"
+    },
+    "CompanyIdentity": {
+      "properties": {
+        "company_name": {
+          "title": "Company Name",
+          "type": "string"
+        },
+        "country_raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Country Raw"
+        },
+        "exchange": {
+          "default": "",
+          "title": "Exchange",
+          "type": "string"
+        },
+        "financial_currency": {
+          "default": "USD",
+          "title": "Financial Currency",
+          "type": "string"
+        },
+        "home_jurisdiction": {
+          "default": "OTHER",
+          "enum": [
+            "US",
+            "UK",
+            "JP",
+            "HK",
+            "EU",
+            "CA",
+            "OTHER"
+          ],
+          "title": "Home Jurisdiction",
+          "type": "string"
+        },
+        "hq_city": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hq City"
+        },
+        "industry_raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Industry Raw"
+        },
+        "is_adr_or_fpi": {
+          "default": false,
+          "title": "Is Adr Or Fpi",
+          "type": "boolean"
+        },
+        "jp_edinet_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jp Edinet Code"
+        },
+        "jp_sec_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jp Sec Code"
+        },
+        "lei": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lei"
+        },
+        "listing_region": {
+          "default": "OTHER",
+          "enum": [
+            "US",
+            "UK",
+            "JP",
+            "HK",
+            "EU",
+            "CA",
+            "OTHER"
+          ],
+          "title": "Listing Region",
+          "type": "string"
+        },
+        "sec_cik": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sec Cik"
+        },
+        "sec_form_family": {
+          "default": "NONE",
+          "enum": [
+            "10-K",
+            "20-F",
+            "40-F",
+            "NONE"
+          ],
+          "title": "Sec Form Family",
+          "type": "string"
+        },
+        "sector_raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sector Raw"
+        },
+        "ticker": {
+          "title": "Ticker",
+          "type": "string"
+        },
+        "trade_currency": {
+          "default": "USD",
+          "title": "Trade Currency",
+          "type": "string"
+        },
+        "uk_company_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uk Company Number"
+        },
+        "website": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Website"
+        }
+      },
+      "required": [
+        "ticker",
+        "company_name"
+      ],
+      "title": "CompanyIdentity",
+      "type": "object"
+    },
+    "CompetitiveArena": {
+      "properties": {
+        "entries": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArenaEntry"
+          },
+          "title": "Entries",
+          "type": "array"
+        },
+        "period": {
+          "default": "",
+          "title": "Period",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "CompetitiveArena",
+      "type": "object"
+    },
+    "CompetitiveProfile": {
+      "properties": {
+        "arenas": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CompetitiveArena"
+          },
+          "title": "Arenas",
+          "type": "array"
+        },
+        "arenas_source": {
+          "default": "",
+          "title": "Arenas Source",
+          "type": "string"
+        },
+        "peers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PeerSeries"
+          },
+          "title": "Peers",
+          "type": "array"
+        },
+        "peers_source": {
+          "default": "",
+          "title": "Peers Source",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "title": "CompetitiveProfile",
+      "type": "object"
+    },
+    "ControlEdge": {
+      "properties": {
+        "control_type": {
+          "enum": [
+            "direct_equity",
+            "voting_rights",
+            "vie_contractual",
+            "trust",
+            "affiliate"
+          ],
+          "title": "Control Type",
+          "type": "string"
+        },
+        "economic_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Economic Pct"
+        },
+        "is_controller": {
+          "default": false,
+          "title": "Is Controller",
+          "type": "boolean"
+        },
+        "label": {
+          "default": "",
+          "title": "Label",
+          "type": "string"
+        },
+        "prov_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prov Id"
+        },
+        "share_class": {
+          "default": "",
+          "title": "Share Class",
+          "type": "string"
+        },
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "target_id": {
+          "title": "Target Id",
+          "type": "string"
+        },
+        "voting_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Voting Pct"
+        }
+      },
+      "required": [
+        "source_id",
+        "target_id",
+        "control_type"
+      ],
+      "title": "ControlEdge",
+      "type": "object"
+    },
+    "DebtTranche": {
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "number"
+        },
+        "amount_reporting_ccy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amount Reporting Ccy"
+        },
+        "coupon": {
+          "default": "",
+          "title": "Coupon",
+          "type": "string"
+        },
+        "currency": {
+          "default": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
+        "feature": {
+          "default": "",
+          "title": "Feature",
+          "type": "string"
+        },
+        "issuer_entity_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Issuer Entity Id"
+        },
+        "issuer_name": {
+          "default": "",
+          "title": "Issuer Name",
+          "type": "string"
+        },
+        "maturity": {
+          "default": "",
+          "title": "Maturity",
+          "type": "string"
+        },
+        "maturity_year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maturity Year"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "prov_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prov Id"
+        },
+        "seniority": {
+          "default": "senior_unsecured",
+          "enum": [
+            "operating_subsidiary",
+            "senior_secured",
+            "senior_unsecured",
+            "parent_guaranteed",
+            "convertible",
+            "lease"
+          ],
+          "title": "Seniority",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "amount"
+      ],
+      "title": "DebtTranche",
+      "type": "object"
+    },
+    "DriftEvent": {
+      "properties": {
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "drift_type": {
+          "enum": [
+            "taxonomy_switch",
+            "restatement",
+            "segment_boundary",
+            "kpi_redefinition",
+            "ebit_basis_divergence",
+            "ltm_outlier_notice"
+          ],
+          "title": "Drift Type",
+          "type": "string"
+        },
+        "period": {
+          "title": "Period",
+          "type": "string"
+        },
+        "prov_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prov Id"
+        },
+        "subject": {
+          "title": "Subject",
+          "type": "string"
+        }
+      },
+      "required": [
+        "drift_type",
+        "period",
+        "subject",
+        "detail"
+      ],
+      "title": "DriftEvent",
+      "type": "object"
+    },
+    "EntityNode": {
+      "properties": {
+        "entity_id": {
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "entity_type": {
+          "enum": [
+            "person",
+            "shareholder",
+            "holding",
+            "subsidiary",
+            "wfoe",
+            "vie",
+            "affiliate",
+            "public_float"
+          ],
+          "title": "Entity Type",
+          "type": "string"
+        },
+        "jurisdiction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jurisdiction"
+        },
+        "lei": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lei"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "subtitle": {
+          "default": "",
+          "title": "Subtitle",
+          "type": "string"
+        },
+        "tier": {
+          "default": 1,
+          "title": "Tier",
+          "type": "integer"
+        },
+        "tier_label": {
+          "default": "",
+          "title": "Tier Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_id",
+        "name",
+        "entity_type"
+      ],
+      "title": "EntityNode",
+      "type": "object"
+    },
+    "ExecutiveProfile": {
+      "properties": {
+        "age": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Age"
+        },
+        "alignment_note": {
+          "default": "",
+          "title": "Alignment Note",
+          "type": "string"
+        },
+        "is_founder": {
+          "default": false,
+          "title": "Is Founder",
+          "type": "boolean"
+        },
+        "mandate": {
+          "default": "",
+          "title": "Mandate",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "pedigree": {
+          "default": "",
+          "title": "Pedigree",
+          "type": "string"
+        },
+        "prov_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prov Id"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "tenure_years": {
+          "default": 0.0,
+          "title": "Tenure Years",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "role"
+      ],
+      "title": "ExecutiveProfile",
+      "type": "object"
+    },
+    "FinancingPlan": {
+      "properties": {
+        "capacity_or_amount": {
+          "default": "",
+          "title": "Capacity Or Amount",
+          "type": "string"
+        },
+        "instrument_or_facility": {
+          "title": "Instrument Or Facility",
+          "type": "string"
+        },
+        "maturity_or_window": {
+          "default": "",
+          "title": "Maturity Or Window",
+          "type": "string"
+        },
+        "source_citation": {
+          "default": "",
+          "title": "Source Citation",
+          "type": "string"
+        },
+        "status": {
+          "default": "undrawn_committed",
+          "enum": [
+            "undrawn_committed",
+            "shelf_registered",
+            "announced_issuance",
+            "refinancing_watch",
+            "covenant_headroom"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "terms_and_purpose": {
+          "default": "",
+          "title": "Terms And Purpose",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instrument_or_facility"
+      ],
+      "title": "FinancingPlan",
+      "type": "object"
+    },
+    "GeoSplitRow": {
+      "properties": {
+        "dimension": {
+          "title": "Dimension",
+          "type": "string"
+        },
+        "segments": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Segments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "dimension"
+      ],
+      "title": "GeoSplitRow",
+      "type": "object"
+    },
+    "GeographicProfile": {
+      "properties": {
+        "map_title": {
+          "default": "",
+          "title": "Map Title",
+          "type": "string"
+        },
+        "operating_split": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GeoSplitRow"
+          },
+          "title": "Operating Split",
+          "type": "array"
+        },
+        "period": {
+          "default": "",
+          "title": "Period",
+          "type": "string"
+        },
+        "regional_share": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/RegionalShare"
+          },
+          "title": "Regional Share",
+          "type": "array"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "split_title": {
+          "default": "",
+          "title": "Split Title",
+          "type": "string"
+        }
+      },
+      "title": "GeographicProfile",
+      "type": "object"
+    },
+    "GovernanceProfile": {
+      "properties": {
+        "committee_culture": {
+          "default": "",
+          "title": "Committee Culture",
+          "type": "string"
+        },
+        "directors": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BoardDirector"
+          },
+          "title": "Directors",
+          "type": "array"
+        },
+        "executives": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExecutiveProfile"
+          },
+          "title": "Executives",
+          "type": "array"
+        },
+        "metadata_badges": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Metadata Badges",
+          "type": "array"
+        },
+        "sbc_note": {
+          "default": "",
+          "title": "Sbc Note",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "wvr_rules": {
+          "default": "",
+          "title": "Wvr Rules",
+          "type": "string"
+        }
+      },
+      "title": "GovernanceProfile",
+      "type": "object"
+    },
+    "InterimBalanceSheet": {
+      "properties": {
+        "broad_cash_as_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Broad Cash As Of"
+        },
+        "broad_cash_resources": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Broad Cash Resources"
+        },
+        "cash": {
+          "title": "Cash",
+          "type": "number"
+        },
+        "current_debt": {
+          "default": 0.0,
+          "title": "Current Debt",
+          "type": "number"
+        },
+        "equity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equity"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "lease_liabilities": {
+          "default": 0.0,
+          "title": "Lease Liabilities",
+          "type": "number"
+        },
+        "leases_included_in_total_debt": {
+          "default": true,
+          "title": "Leases Included In Total Debt",
+          "type": "boolean"
+        },
+        "period_end": {
+          "title": "Period End",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "total_debt": {
+          "default": 0.0,
+          "title": "Total Debt",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "period_end",
+        "cash"
+      ],
+      "title": "InterimBalanceSheet",
+      "type": "object"
+    },
+    "MaturityBucket": {
+      "properties": {
+        "period": {
+          "title": "Period",
+          "type": "string"
+        },
+        "series": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "default": {},
+          "title": "Series",
+          "type": "object"
+        }
+      },
+      "required": [
+        "period"
+      ],
+      "title": "MaturityBucket",
+      "type": "object"
+    },
+    "OperatingDivision": {
+      "properties": {
+        "highlight": {
+          "default": false,
+          "title": "Highlight",
+          "type": "boolean"
+        },
+        "leader": {
+          "default": "",
+          "title": "Leader",
+          "type": "string"
+        },
+        "metric_badge": {
+          "default": "",
+          "title": "Metric Badge",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "scope": {
+          "default": "",
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "OperatingDivision",
+      "type": "object"
+    },
+    "OperatingKpiSeries": {
+      "properties": {
+        "annotations": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Annotations",
+          "type": "array"
+        },
+        "periods": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Periods",
+          "type": "array"
+        },
+        "primary_label": {
+          "default": "",
+          "title": "Primary Label",
+          "type": "string"
+        },
+        "primary_unit": {
+          "default": "",
+          "title": "Primary Unit",
+          "type": "string"
+        },
+        "primary_values": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Primary Values",
+          "type": "array"
+        },
+        "secondary_label": {
+          "default": "",
+          "title": "Secondary Label",
+          "type": "string"
+        },
+        "secondary_unit": {
+          "default": "%",
+          "title": "Secondary Unit",
+          "type": "string"
+        },
+        "secondary_values": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Secondary Values",
+          "type": "array"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "subtitle": {
+          "default": "",
+          "title": "Subtitle",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "OperatingKpiSeries",
+      "type": "object"
+    },
+    "OperatingOrg": {
+      "properties": {
+        "apex_leader": {
+          "default": "",
+          "title": "Apex Leader",
+          "type": "string"
+        },
+        "apex_scope": {
+          "default": "",
+          "title": "Apex Scope",
+          "type": "string"
+        },
+        "apex_title": {
+          "default": "",
+          "title": "Apex Title",
+          "type": "string"
+        },
+        "divisions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OperatingDivision"
+          },
+          "title": "Divisions",
+          "type": "array"
+        },
+        "shared_platforms": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Shared Platforms",
+          "type": "array"
+        },
+        "title": {
+          "default": "Operating Organization",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "title": "OperatingOrg",
+      "type": "object"
+    },
+    "OwnershipGraph": {
+      "properties": {
+        "edges": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ControlEdge"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "nodes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EntityNode"
+          },
+          "title": "Nodes",
+          "type": "array"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "title": {
+          "default": "Legal Entity, Control & VIE Architecture",
+          "title": "Title",
+          "type": "string"
+        },
+        "vote_to_econ_ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vote To Econ Ratio"
+        },
+        "wvr_control_wedge_pp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wvr Control Wedge Pp"
+        }
+      },
+      "title": "OwnershipGraph",
+      "type": "object"
+    },
+    "PairedKpi": {
+      "properties": {
+        "authoritative_source": {
+          "title": "Authoritative Source",
+          "type": "string"
+        },
+        "counter_kpi": {
+          "title": "Counter Kpi",
+          "type": "string"
+        },
+        "primary_kpi": {
+          "title": "Primary Kpi",
+          "type": "string"
+        },
+        "why_paired": {
+          "title": "Why Paired",
+          "type": "string"
+        }
+      },
+      "required": [
+        "primary_kpi",
+        "counter_kpi",
+        "why_paired",
+        "authoritative_source"
+      ],
+      "title": "PairedKpi",
+      "type": "object"
+    },
+    "PeerSeries": {
+      "properties": {
+        "comparison_currency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comparison Currency"
+        },
+        "currency": {
+          "default": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
+        "ebit_margin_pct": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Ebit Margin Pct",
+          "type": "array"
+        },
+        "fx_rates_used": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "default": {},
+          "title": "Fx Rates Used",
+          "type": "object"
+        },
+        "fx_translation_method": {
+          "default": "native_unadjusted",
+          "title": "Fx Translation Method",
+          "type": "string"
+        },
+        "fy_end_month": {
+          "default": 12,
+          "title": "Fy End Month",
+          "type": "integer"
+        },
+        "gross_margin_pct": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Gross Margin Pct",
+          "type": "array"
+        },
+        "indexed_revenue": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Indexed Revenue",
+          "type": "array"
+        },
+        "indexed_revenue_native": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Indexed Revenue Native",
+          "type": "array"
+        },
+        "is_target": {
+          "default": false,
+          "title": "Is Target",
+          "type": "boolean"
+        },
+        "latest_ratio_period": {
+          "default": "",
+          "title": "Latest Ratio Period",
+          "type": "string"
+        },
+        "latest_ratios": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Latest Ratios",
+          "type": "object"
+        },
+        "ltm_as_of": {
+          "default": "",
+          "title": "Ltm As Of",
+          "type": "string"
+        },
+        "ltm_capex_pct_revenue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ltm Capex Pct Revenue"
+        },
+        "ltm_ccc_days": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ltm Ccc Days"
+        },
+        "ltm_ebit_margin_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ltm Ebit Margin Pct"
+        },
+        "ltm_fx_method": {
+          "default": "",
+          "title": "Ltm Fx Method",
+          "type": "string"
+        },
+        "ltm_fx_rate_used": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ltm Fx Rate Used"
+        },
+        "ltm_indexed_revenue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ltm Indexed Revenue"
+        },
+        "ltm_indexed_revenue_native": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ltm Indexed Revenue Native"
+        },
+        "ltm_method": {
+          "default": "",
+          "title": "Ltm Method",
+          "type": "string"
+        },
+        "ltm_revenue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ltm Revenue"
+        },
+        "ltm_revenue_comp_ccy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ltm Revenue Comp Ccy"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "periods": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Periods",
+          "type": "array"
+        },
+        "roic_pct": {
+          "default": [],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Roic Pct",
+          "type": "array"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "ticker": {
+          "title": "Ticker",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ticker",
+        "name"
+      ],
+      "title": "PeerSeries",
+      "type": "object"
+    },
+    "PhysicalFacility": {
+      "properties": {
+        "asset_class": {
+          "default": "other",
+          "enum": [
+            "factory",
+            "store_network",
+            "data_center",
+            "campus_hq",
+            "warehouse_logistics",
+            "mine_reserve",
+            "other"
+          ],
+          "title": "Asset Class",
+          "type": "string"
+        },
+        "capacity_or_scale": {
+          "default": "",
+          "title": "Capacity Or Scale",
+          "type": "string"
+        },
+        "location": {
+          "default": "",
+          "title": "Location",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "ownership": {
+          "default": "owned",
+          "enum": [
+            "owned",
+            "leased",
+            "mixed",
+            "contract_odm"
+          ],
+          "title": "Ownership",
+          "type": "string"
+        },
+        "prov_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prov Id"
+        },
+        "status": {
+          "default": "",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "PhysicalFacility",
+      "type": "object"
+    },
+    "ProvenanceRecord": {
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "excerpt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Excerpt"
+        },
+        "filing_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filing Date"
+        },
+        "filing_form": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filing Form"
+        },
+        "formula": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Formula"
+        },
+        "input_fact_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Input Fact Ids",
+          "type": "array"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        },
+        "prov_id": {
+          "title": "Prov Id",
+          "type": "string"
+        },
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_type": {
+          "enum": [
+            "sec_xbrl",
+            "sec_filing",
+            "yfinance",
+            "pdf_table",
+            "registry_api",
+            "curated_overlay",
+            "derived"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Url"
+        },
+        "table_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Id"
+        }
+      },
+      "required": [
+        "prov_id",
+        "source_type",
+        "source_id"
+      ],
+      "title": "ProvenanceRecord",
+      "type": "object"
+    },
+    "RegionalShare": {
+      "properties": {
+        "rank": {
+          "default": "",
+          "title": "Rank",
+          "type": "string"
+        },
+        "region": {
+          "title": "Region",
+          "type": "string"
+        },
+        "share_pct": {
+          "title": "Share Pct",
+          "type": "number"
+        },
+        "volume_label": {
+          "default": "",
+          "title": "Volume Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "share_pct"
+      ],
+      "title": "RegionalShare",
+      "type": "object"
+    },
+    "RegistrySignal": {
+      "properties": {
+        "matched_count": {
+          "default": 0,
+          "title": "Matched Count",
+          "type": "integer"
+        },
+        "min_confidence": {
+          "default": 0.72,
+          "title": "Min Confidence",
+          "type": "number"
+        },
+        "prov_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prov Id"
+        },
+        "records": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Records",
+          "type": "array"
+        },
+        "rejected_count": {
+          "default": 0,
+          "title": "Rejected Count",
+          "type": "integer"
+        },
+        "rejected_samples": {
+          "default": [],
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Rejected Samples",
+          "type": "array"
+        },
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "RegistrySignal",
+      "type": "object"
+    },
+    "SectorBlueprint": {
+      "properties": {
+        "accounting_focus": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Accounting Focus",
+          "type": "array"
+        },
+        "archetype_id": {
+          "title": "Archetype Id",
+          "type": "string"
+        },
+        "display_name": {
+          "title": "Display Name",
+          "type": "string"
+        },
+        "enricher_keys": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Enricher Keys",
+          "type": "array"
+        },
+        "gics_sector": {
+          "title": "Gics Sector",
+          "type": "string"
+        },
+        "limiting_step_prompts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Limiting Step Prompts",
+          "type": "array"
+        },
+        "paired_kpis": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PairedKpi"
+          },
+          "title": "Paired Kpis",
+          "type": "array"
+        },
+        "routing_keywords": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Routing Keywords",
+          "type": "array"
+        },
+        "sector_family": {
+          "enum": [
+            "banks_depository",
+            "insurance",
+            "asset_mgmt_brokers",
+            "reits_real_estate",
+            "biotech_pharma_life_sci",
+            "software_cloud_saas",
+            "semis_hardware_tech",
+            "energy_mining_materials",
+            "utilities_telecom_infra",
+            "industrials_defense_transport",
+            "corporate_standard"
+          ],
+          "title": "Sector Family",
+          "type": "string"
+        },
+        "sub_model": {
+          "title": "Sub Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "archetype_id",
+        "display_name",
+        "gics_sector",
+        "sector_family",
+        "sub_model"
+      ],
+      "title": "SectorBlueprint",
+      "type": "object"
+    },
+    "SegmentDatum": {
+      "properties": {
+        "gross_margin_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gross Margin Pct"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "operating_margin_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Operating Margin Pct"
+        },
+        "period": {
+          "title": "Period",
+          "type": "string"
+        },
+        "revenue": {
+          "title": "Revenue",
+          "type": "number"
+        },
+        "unit_note": {
+          "default": "",
+          "title": "Unit Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "period",
+        "revenue"
+      ],
+      "title": "SegmentDatum",
+      "type": "object"
+    },
+    "SourceCoverage": {
+      "properties": {
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Env Var"
+        },
+        "fetched_at": {
+          "default": "",
+          "title": "Fetched At",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "records_count": {
+          "default": 0,
+          "title": "Records Count",
+          "type": "integer"
+        },
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "fetched",
+            "partial",
+            "skipped_no_key",
+            "skipped_not_applicable",
+            "unavailable_tier_c",
+            "error"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "tier": {
+          "enum": [
+            "A_zero_key",
+            "A_optional_key",
+            "B_web_fallback",
+            "C_unavailable"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        }
+      },
+      "required": [
+        "source_id",
+        "label",
+        "tier",
+        "state"
+      ],
+      "title": "SourceCoverage",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "annual_summary": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Annual Summary",
+      "type": "array"
+    },
+    "asset_anatomy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetAnatomy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "blueprint": {
+      "$ref": "#/$defs/SectorBlueprint"
+    },
+    "capital_allocation": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Capital Allocation",
+      "type": "object"
+    },
+    "capital_plan": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CapitalPlan"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "capital_structure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CapitalStructure"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "charts": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Charts",
+      "type": "array"
+    },
+    "competition": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CompetitiveProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "coverage": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SourceCoverage"
+      },
+      "title": "Coverage",
+      "type": "array"
+    },
+    "data_cutoff_date": {
+      "title": "Data Cutoff Date",
+      "type": "string"
+    },
+    "drift_events": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DriftEvent"
+      },
+      "title": "Drift Events",
+      "type": "array"
+    },
+    "edgar_signals": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Edgar Signals",
+      "type": "object"
+    },
+    "facts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/BitemporalFact"
+      },
+      "title": "Facts",
+      "type": "array"
+    },
+    "filing_slices": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "title": "Filing Slices",
+      "type": "object"
+    },
+    "financial_anatomy_source": {
+      "default": "none",
+      "title": "Financial Anatomy Source",
+      "type": "string"
+    },
+    "financial_ratios": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Financial Ratios",
+      "type": "object"
+    },
+    "generated_at": {
+      "title": "Generated At",
+      "type": "string"
+    },
+    "geography": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GeographicProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "governance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GovernanceProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "identity": {
+      "$ref": "#/$defs/CompanyIdentity"
+    },
+    "ltm_summary": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ltm Summary"
+    },
+    "operating_kpi": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OperatingKpiSeries"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "operating_org": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OperatingOrg"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "ownership_graph": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OwnershipGraph"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "provenance": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ProvenanceRecord"
+      },
+      "default": {},
+      "title": "Provenance",
+      "type": "object"
+    },
+    "qoe": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Qoe",
+      "type": "object"
+    },
+    "quarterly_anatomy_source": {
+      "default": "none",
+      "title": "Quarterly Anatomy Source",
+      "type": "string"
+    },
+    "quarterly_summary": {
+      "default": [],
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Quarterly Summary",
+      "type": "array"
+    },
+    "registries": {
+      "additionalProperties": {
+        "$ref": "#/$defs/RegistrySignal"
+      },
+      "default": {},
+      "title": "Registries",
+      "type": "object"
+    },
+    "roic_tree": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Roic Tree",
+      "type": "object"
+    },
+    "schema_version": {
+      "const": "2.0",
+      "default": "2.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "segments": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SegmentDatum"
+      },
+      "title": "Segments",
+      "type": "array"
+    },
+    "yfinance_snapshot": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Yfinance Snapshot",
+      "type": "object"
+    }
+  },
+  "required": [
+    "generated_at",
+    "data_cutoff_date",
+    "identity",
+    "blueprint"
+  ],
+  "title": "CompanyAnatomy",
+  "type": "object"
+}

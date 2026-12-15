@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""CLI wrapper for compiling a company-deep-research v2 Markdown report to institutional PDF."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from cdr.pdf_compiler import render_markdown_to_pdf  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Compile a CEO Company Deep Research Markdown report into an institutional ReportLab PDF."
+    )
+    parser.add_argument("--input", required=True, type=Path, help="Input Markdown report path.")
+    parser.add_argument("--output", required=True, type=Path, help="Output PDF path.")
+    parser.add_argument("--company", default=None, help="Company display name for masthead/header.")
+    parser.add_argument("--ticker", default=None, help="Ticker symbol for masthead/header.")
+    parser.add_argument("--subtitle", default=None, help="Optional subtitle on Page 1 masthead.")
+    parser.add_argument("--jurisdiction", default=None, help="Jurisdiction label (e.g. US, UK, JP).")
+    parser.add_argument("--archetype", default=None, help="Sector archetype label.")
+    parser.add_argument(
+        "--as-of", dest="as_of_date", default=None,
+        help="Optional data cut-off date displayed on the masthead and running header (e.g. 2026-06-30).",
+    )
+    parser.add_argument(
+        "--base-dir", type=Path, default=None,
+        help="Base directory for resolving relative embedded image paths (defaults to input Markdown parent).",
+    )
+    parser.add_argument(
+        "--allow-missing-images", action="store_true", default=False,
+        help="Render an amber warning callout instead of failing when an embedded chart image is missing.",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        meta = render_markdown_to_pdf(
+            args.input,
+            args.output,
+            company_name=args.company,
+            ticker=args.ticker,
+            subtitle=args.subtitle,
+            jurisdiction=args.jurisdiction,
+            archetype=args.archetype,
+            as_of_date=args.as_of_date,
+            base_dir=args.base_dir,
+            allow_missing_images=args.allow_missing_images,
+        )
+    except Exception as exc:
+        print(f"Error rendering PDF: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Rendered {meta['pages']} pages ({meta['bytes']} bytes) -> {meta['output_path']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

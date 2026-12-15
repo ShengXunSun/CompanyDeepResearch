@@ -1,0 +1,1023 @@
+# Canonical 53-metric financial taxonomy mapping for company-deep-research v2.
+# Maps US-GAAP XBRL, IFRS/ESEF XBRL, Yahoo Finance rows, and PDF table regexes
+# into a single canonical metric namespace.
+
+metrics:
+  revenue:
+    kind: additive_flow
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - RevenueFromContractWithCustomerExcludingAssessedTax
+      - RevenueFromContractWithCustomerIncludingAssessedTax
+      - Revenues
+      - SalesRevenueNet
+      - SalesRevenueGoodsNet
+      - SalesRevenueServicesNet
+      - RegulatedAndUnregulatedOperatingRevenue
+      - InterestAndDividendIncomeOperating
+      - TotalRevenuesAndOtherIncome
+    ifrs_full:
+      - Revenue
+      - RevenueFromContractsWithCustomers
+      - RevenueFromSaleOfGoods
+      - RevenueFromRenderingOfServices
+      - InterestRevenueCalculatedUsingEffectiveInterestMethod
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Total Revenue
+      - Operating Revenue
+      - Revenue
+      - Revenues
+      - Interest Income
+    pdf_patterns:
+      - '^total\s+revenues?$'
+      - '^revenues?$'
+      - '^turnover$'
+      - '^net\s+sales$'
+      - '^operating\s+revenues?$'
+      - '^sales\s+revenue$'
+
+  cost_of_revenue:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - CostOfRevenue
+      - CostOfGoodsAndServicesSold
+      - CostOfGoodsSold
+      - CostOfServices
+    ifrs_full:
+      - CostOfSales
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Cost Of Revenue
+      - Reconciled Cost Of Revenue
+      - Cost Of Goods Sold
+    pdf_patterns:
+      - '^cost\s+of\s+(sales|revenues?|goods\s+sold|goods\s+and\s+services)$'
+      - '^direct\s+costs?$'
+
+  gross_profit:
+    kind: additive_flow
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - GrossProfit
+    ifrs_full:
+      - GrossProfit
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Gross Profit
+    pdf_patterns:
+      - '^gross\s+profit$'
+      - '^gross\s+margin$'
+
+  rd:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - ResearchAndDevelopmentExpense
+      - ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost
+      - ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost
+    ifrs_full:
+      - ResearchAndDevelopmentExpense
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Research And Development
+      - Research And Development Expense
+    pdf_patterns:
+      - '^research\s+(and|&)\s+development(\s+expenses?)?$'
+      - '^r&d\s+expenses?$'
+
+  sm:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - SellingAndMarketingExpense
+      - MarketingAndAdvertisingExpense
+      - SellingExpense
+      - MarketingExpense
+    ifrs_full:
+      - DistributionCosts
+      - SellingExpense
+      - SalesAndMarketingExpense
+      - AdvertisingExpense
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Selling And Marketing Expense
+      - Selling Expense
+      - Marketing Expense
+    pdf_patterns:
+      - '^(selling|sales)\s+(and|&)\s+marketing(\s+expenses?)?$'
+      - '^distribution\s+costs?$'
+      - '^selling\s+expenses?$'
+
+  sga:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - SellingGeneralAndAdministrativeExpense
+      - GeneralAndAdministrativeExpense
+    ifrs_full:
+      - SellingGeneralAndAdministrativeExpense
+      - AdministrativeExpense
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Selling General And Administration
+      - Selling General And Administrative
+      - General And Administrative Expense
+    pdf_patterns:
+      - '^selling,?\s+general\s+(and|&)\s+administrative(\s+expenses?)?$'
+      - '^general\s+(and|&)\s+administrative(\s+expenses?)?$'
+      - '^administrative\s+expenses?$'
+
+  ebit:
+    kind: additive_flow
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - OperatingIncomeLoss
+    ifrs_full:
+      - ProfitLossFromOperatingActivities
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Operating Income
+      - EBIT
+      - Total Operating Income As Reported
+    pdf_patterns:
+      - '^operating\s+(profit|income)(\s*/\s*\(loss\))?$'
+      - '^profit\s+from\s+operations$'
+      - '^ebit$'
+
+  da:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - DepreciationDepletionAndAmortization
+      - DepreciationAndAmortization
+      - DepreciationAmortizationAndAccretionNet
+      - Depreciation
+    ifrs_full:
+      - DepreciationAndAmortisationExpense
+      - AdjustmentsForDepreciationAndAmortisationExpense
+      - DepreciationExpense
+      - DepreciationPropertyPlantAndEquipment
+    yfinance_statements: [cf, inc]
+    yfinance_labels:
+      - Depreciation And Amortization
+      - Depreciation Amortization Depletion
+      - Reconciled Depreciation
+      - Depreciation And Amortization In Income Statement
+      - Depreciation
+    pdf_patterns:
+      - '^depreciation(\s+and\s+amorti[sz]ation)?$'
+      - '^amorti[sz]ation\s+and\s+depreciation$'
+      - '^depreciation,?\s+depletion\s+and\s+amorti[sz]ation$'
+
+  interest_expense:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - InterestExpense
+      - InterestExpenseDebt
+      - InterestAndDebtExpense
+      - InterestExpenseOperating
+    ifrs_full:
+      - FinanceCosts
+      - InterestExpense
+      - InterestExpenseOnBorrowings
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Interest Expense
+      - Interest Expense Non Operating
+    pdf_patterns:
+      - '^finance\s+costs?$'
+      - '^interest\s+expenses?$'
+      - '^financial\s+expenses?$'
+
+  pretax_income:
+    kind: additive_flow
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest
+      - IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments
+      - IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic
+    ifrs_full:
+      - ProfitLossBeforeTax
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Pretax Income
+      - Income Before Tax
+    pdf_patterns:
+      - '^(profit|income)\s+before\s+(income\s+)?tax(es|ation)?$'
+      - '^pre-?tax\s+(profit|income)$'
+
+  tax_provision:
+    kind: additive_flow
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - IncomeTaxExpenseBenefit
+    ifrs_full:
+      - IncomeTaxExpenseContinuingOperations
+      - IncomeTaxExpenseBenefit
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Tax Provision
+      - Income Tax Expense
+    pdf_patterns:
+      - '^income\s+tax(es|\s+expense|\s+provision)?$'
+      - '^taxation$'
+      - '^provision\s+for\s+income\s+taxes$'
+
+  net_income:
+    kind: additive_flow
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - NetIncomeLoss
+      - ProfitLoss
+      - NetIncomeLossAvailableToCommonStockholdersBasic
+    ifrs_full:
+      - ProfitLossAttributableToOwnersOfParent
+      - ProfitLoss
+    yfinance_statements: [inc]
+    yfinance_labels:
+      - Net Income
+      - Net Income Common Stockholders
+      - Net Income Continuous Operations
+      - Net Income Including Noncontrolling Interests
+    pdf_patterns:
+      - '^profit\s+attributable\s+to\s+(owners|equity\s+holders|shareholders)'
+      - '^profit\s+for\s+the\s+(year|period)$'
+      - '^net\s+(income|profit)(\s+attributable\s+to)?$'
+
+  cfo:
+    kind: additive_flow
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - NetCashProvidedByUsedInOperatingActivities
+      - NetCashProvidedByUsedInOperatingActivitiesContinuingOperations
+    ifrs_full:
+      - CashFlowsFromUsedInOperatingActivities
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Operating Cash Flow
+      - Cash Flow From Continuing Operating Activities
+      - Total Cash From Operating Activities
+    pdf_patterns:
+      - '^net\s+cash\s+(generated\s+from|from|provided\s+by|used\s+in)\s+operating\s+activities$'
+      - '^cash\s+flows?\s+from\s+operating\s+activities$'
+
+  capex:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - PaymentsToAcquirePropertyPlantAndEquipment
+      - PaymentsToAcquireProductiveAssets
+      - PaymentsToAcquireMachineryAndEquipment
+      - PaymentsForCapitalImprovements
+    ifrs_full:
+      - PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities
+      - PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets
+      - AdditionsOtherThanThroughBusinessCombinationsPropertyPlantAndEquipment
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Capital Expenditure
+      - Capital Expenditures
+      - Purchase Of PPE
+    pdf_patterns:
+      - '^(purchase|purchases|additions|acquisition)\s+of\s+property,?\s+plant\s+and\s+equipment$'
+      - '^capital\s+expenditures?$'
+
+  sbc:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - ShareBasedCompensation
+      - AllocatedShareBasedCompensationExpense
+      - EmployeeBenefitsAndShareBasedCompensation
+    ifrs_full:
+      - ExpenseFromSharebasedPaymentTransactionsWithEmployees
+      - AdjustmentsForSharebasedPayments
+      - ExpenseFromEquitysettledSharebasedPaymentTransactionsInWhichGoodsOrServicesReceivedDidNotQualifyForRecognitionAsAssets
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Stock Based Compensation
+      - Share Based Compensation
+    pdf_patterns:
+      - '^share[-\s]based\s+(compensation|payment)(\s+expenses?)?$'
+      - '^stock[-\s]based\s+compensation$'
+
+  acquisitions:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - PaymentsToAcquireBusinessesNetOfCashAcquired
+      - PaymentsToAcquireBusinessesGross
+      - PaymentsToAcquireBusinessesAndInterestInAffiliates
+    ifrs_full:
+      - CashFlowsUsedInObtainingControlOfSubsidiariesOrOtherBusinessesClassifiedAsInvestingActivities
+      - PurchaseOfInterestsInInvestmentsAccountedForUsingEquityMethod
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Purchase Of Business
+      - Net Business Purchase And Sale
+    pdf_patterns:
+      - '^acquisition\s+of\s+(subsidiaries|businesses)'
+      - '^payments?\s+for\s+acquisition\s+of\s+(businesses|subsidiaries)'
+
+  dividends_paid:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - PaymentsOfDividends
+      - PaymentsOfDividendsCommonStock
+      - PaymentsOfOrdinaryDividends
+    ifrs_full:
+      - DividendsPaidClassifiedAsFinancingActivities
+      - DividendsPaid
+      - DividendsPaidClassifiedAsOperatingActivities
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Cash Dividends Paid
+      - Common Stock Dividend Paid
+      - Dividends Paid
+    pdf_patterns:
+      - '^(cash\s+)?dividends?\s+paid'
+      - '^payment\s+of\s+dividends?$'
+
+  buybacks:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - PaymentsForRepurchaseOfCommonStock
+      - PaymentsForRepurchaseOfEquity
+      - StockRepurchasedDuringPeriodValue
+    ifrs_full:
+      - PaymentsToAcquireOrRedeemEntitysShares
+      - PurchaseOfTreasuryShares
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Repurchase Of Capital Stock
+      - Common Stock Payments
+    pdf_patterns:
+      - '^(repurchase|purchase)\s+of\s+(ordinary\s+|common\s+|treasury\s+)?shares$'
+      - '^payments?\s+for\s+repurchase\s+of\s+(shares|common\s+stock)$'
+
+  equity_issuance:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - ProceedsFromIssuanceOfCommonStock
+      - ProceedsFromIssuanceOrSaleOfEquity
+      - ProceedsFromStockOptionsExercised
+    ifrs_full:
+      - ProceedsFromIssuingShares
+      - ProceedsFromIssuingOtherEquityInstruments
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Issuance Of Capital Stock
+      - Common Stock Issuance
+      - Proceeds From Stock Option Exercised
+    pdf_patterns:
+      - '^proceeds\s+from\s+issu(e|ance)\s+of\s+(ordinary\s+|common\s+)?shares$'
+      - '^issuance\s+of\s+(shares|common\s+stock)$'
+
+  debt_issuance:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - ProceedsFromIssuanceOfLongTermDebt
+      - ProceedsFromIssuanceOfDebt
+      - ProceedsFromDebtNetOfIssuanceCosts
+      - ProceedsFromIssuanceOfSeniorLongTermDebt
+    ifrs_full:
+      - ProceedsFromBorrowingsClassifiedAsFinancingActivities
+      - ProceedsFromIssuingDebenturesNotesBondsAndOtherShorttermOrLongtermBorrowings
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Issuance Of Debt
+      - Long Term Debt Issuance
+      - Short Term Debt Issuance
+    pdf_patterns:
+      - '^proceeds\s+from\s+(borrowings|issuance\s+of\s+(bonds|notes|debt))$'
+      - '^new\s+borrowings$'
+
+  debt_repayment:
+    kind: additive_flow
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - RepaymentsOfLongTermDebt
+      - RepaymentsOfDebt
+      - RepaymentsOfLongTermDebtAndCapitalSecurities
+      - RepaymentsOfSeniorDebt
+    ifrs_full:
+      - RepaymentsOfBorrowingsClassifiedAsFinancingActivities
+      - RepaymentsOfBondsNotesAndDebentures
+    yfinance_statements: [cf]
+    yfinance_labels:
+      - Repayment Of Debt
+      - Long Term Debt Payments
+      - Short Term Debt Payments
+    pdf_patterns:
+      - '^repayments?\s+of\s+(borrowings|debt|bonds|notes)$'
+      - '^redemption\s+of\s+(bonds|notes)$'
+
+  cash:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - CashCashEquivalentsAndShortTermInvestments
+      - CashAndCashEquivalentsAtCarryingValue
+      - CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents
+    ifrs_full:
+      - CashAndCashEquivalents
+      - Cash
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Cash Cash Equivalents And Short Term Investments
+      - Cash And Cash Equivalents
+      - Cash Financial
+    pdf_patterns:
+      - '^cash\s+and\s+(cash\s+equivalents|deposits|bank\s+balances)$'
+      - '^bank\s+balances\s+and\s+cash$'
+
+  ar:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - AccountsReceivableNetCurrent
+      - ReceivablesNetCurrent
+      - AccountsNotesAndLoansReceivableNetCurrent
+    ifrs_full:
+      - TradeAndOtherCurrentReceivables
+      - CurrentTradeReceivables
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Accounts Receivable
+      - Receivables
+      - Gross Accounts Receivable
+    pdf_patterns:
+      - '^trade(\s+and\s+other)?\s+receivables$'
+      - '^accounts\s+receivable(,?\s+net)?$'
+      - '^notes\s+and\s+accounts\s+receivable$'
+
+  inventory:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - InventoryNet
+      - InventoryFinishedGoodsNetOfReserves
+      - Inventories
+    ifrs_full:
+      - Inventories
+      - CurrentInventories
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Inventory
+      - Finished Goods
+    pdf_patterns:
+      - '^inventor(y|ies)$'
+      - '^merchandise\s+and\s+finished\s+goods$'
+
+  ap:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - AccountsPayableCurrent
+      - AccountsPayableAndAccruedLiabilitiesCurrent
+    ifrs_full:
+      - TradeAndOtherCurrentPayables
+      - TradeAndOtherCurrentPayablesToTradeSuppliers
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Accounts Payable
+      - Payables And Accrued Expenses
+      - Payables
+    pdf_patterns:
+      - '^trade(\s+and\s+other)?\s+payables$'
+      - '^accounts\s+payable$'
+      - '^notes\s+and\s+accounts\s+payable$'
+
+  deferred_revenue:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - ContractWithCustomerLiabilityCurrent
+      - DeferredRevenueCurrent
+      - ContractWithCustomerLiability
+      - DeferredRevenue
+    ifrs_full:
+      - CurrentContractLiabilities
+      - ContractLiabilities
+      - DeferredIncomeClassifiedAsCurrent
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Current Deferred Revenue
+      - Current Deferred Liabilities
+      - Deferred Revenue
+      - Non Current Deferred Revenue
+    pdf_patterns:
+      - '^contract\s+liabilities$'
+      - '^deferred\s+(revenue|income)$'
+      - '^advances?\s+from\s+customers$'
+
+  current_assets:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - AssetsCurrent
+    ifrs_full:
+      - CurrentAssets
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Current Assets
+      - Total Current Assets
+    pdf_patterns:
+      - '^total\s+current\s+assets$'
+      - '^current\s+assets$'
+
+  current_liabilities:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - LiabilitiesCurrent
+    ifrs_full:
+      - CurrentLiabilities
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Current Liabilities
+      - Total Current Liabilities
+    pdf_patterns:
+      - '^total\s+current\s+liabilities$'
+      - '^current\s+liabilities$'
+
+  current_debt:
+    kind: instant
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - ShortTermBorrowings
+      - DebtCurrent
+      - LongTermDebtCurrent
+      - CommercialPaper
+    ifrs_full:
+      - ShorttermBorrowings
+      - CurrentPortionOfLongtermBorrowings
+      - CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Current Debt
+      - Current Debt And Capital Lease Obligation
+      - Other Short Term Borrowings
+    pdf_patterns:
+      - '^short[-\s]term\s+(borrowings|debt|loans)$'
+      - '^current\s+portion\s+of\s+long[-\s]term\s+(debt|borrowings)$'
+      - '^current\s+borrowings$'
+
+  net_ppe:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - PropertyPlantAndEquipmentNet
+      - PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization
+    ifrs_full:
+      - PropertyPlantAndEquipment
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Net PPE
+      - Properties
+    pdf_patterns:
+      - '^property,?\s+plant\s+and\s+equipment(,?\s+net)?$'
+      - '^tangible\s+fixed\s+assets$'
+
+  goodwill:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - Goodwill
+    ifrs_full:
+      - Goodwill
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Goodwill
+    pdf_patterns:
+      - '^goodwill$'
+
+  intangibles:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - IntangibleAssetsNetExcludingGoodwill
+      - FiniteLivedIntangibleAssetsNet
+      - OtherIntangibleAssetsNet
+    ifrs_full:
+      - IntangibleAssetsOtherThanGoodwill
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Other Intangible Assets
+      - Intangible Assets
+      - Intangible Assets Net Excluding Goodwill
+    pdf_patterns:
+      - '^(other\s+)?intangible\s+assets(,?\s+net)?$'
+
+  total_assets:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - Assets
+    ifrs_full:
+      - Assets
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Total Assets
+    pdf_patterns:
+      - '^total\s+assets$'
+
+  total_debt:
+    kind: instant
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - DebtAndCapitalLeaseObligations
+      - LongTermDebtAndCapitalLeaseObligations
+      - LongTermDebt
+      - LongTermDebtNoncurrent
+    ifrs_full:
+      - Borrowings
+      - NoncurrentPortionOfNoncurrentBorrowings
+      - LongtermBorrowings
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Total Debt
+      - Long Term Debt And Capital Lease Obligation
+      - Long Term Debt
+    pdf_patterns:
+      - '^total\s+(debt|borrowings)$'
+      - '^long[-\s]term\s+(debt|borrowings)$'
+      - '^borrowings$'
+
+  lease_liabilities:
+    kind: instant
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - OperatingLeaseLiability
+      - OperatingLeaseLiabilityNoncurrent
+      - FinanceLeaseLiability
+    ifrs_full:
+      - LeaseLiabilities
+      - NoncurrentLeaseLiabilities
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Total Lease Liabilities
+      - Lease Liabilities
+      - Long Term Capital Lease Obligation
+      - Capital Lease Obligations
+    pdf_patterns:
+      - '^(total\s+|non-?current\s+)?lease\s+liabilities$'
+      - '^operating\s+lease\s+liabilities$'
+
+  equity:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - StockholdersEquity
+      - StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest
+    ifrs_full:
+      - EquityAttributableToOwnersOfParent
+      - Equity
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Stockholders Equity
+      - Common Stock Equity
+      - Total Equity Gross Minority Interest
+    pdf_patterns:
+      - "^total\\s+(shareholders'?|stockholders'?\\s+)?equity$"
+      - '^equity\s+attributable\s+to\s+(owners|equity\s+holders|shareholders)'
+      - '^total\s+net\s+assets$'
+
+  diluted_shares:
+    kind: non_additive_flow
+    sign: raw
+    unit_type: shares
+    us_gaap:
+      - WeightedAverageNumberOfDilutedSharesOutstanding
+      - WeightedAverageNumberOfSharesOutstandingBasic
+      - CommonStockSharesOutstanding
+    ifrs_full:
+      - DilutedEarningsLossPerShareWeightedAverageNumberOfShares
+      - AdjustedWeightedAverageShares
+      - WeightedAverageShares
+      - NumberOfSharesIssued
+    yfinance_statements: [inc, bs]
+    yfinance_labels:
+      - Diluted Average Shares
+      - Basic Average Shares
+      - Ordinary Shares Number
+      - Share Issued
+    pdf_patterns:
+      - '^weighted\s+average\s+number\s+of\s+(diluted\s+|ordinary\s+)?shares'
+      - '^diluted\s+(weighted\s+average\s+)?shares'
+
+  cash_equivalents:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - CashAndCashEquivalentsAtCarryingValue
+      - Cash
+    ifrs_full:
+      - CashAndCashEquivalents
+      - Cash
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Cash And Cash Equivalents
+      - Cash Financial
+    pdf_patterns:
+      - '^cash\s+and\s+cash\s+equivalents$'
+
+  short_term_investments:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - ShortTermInvestments
+      - MarketableSecuritiesCurrent
+      - AvailableForSaleSecuritiesDebtSecuritiesCurrent
+      - OtherShortTermInvestments
+    ifrs_full:
+      - CurrentFinancialAssetsAtFairValueThroughProfitOrLoss
+      - ShorttermInvestmentsClassifiedAsCashEquivalents
+      - OtherCurrentFinancialAssets
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Other Short Term Investments
+      - Short Term Investments
+    pdf_patterns:
+      - '^short[-\s]term\s+investments$'
+      - '^marketable\s+securities$'
+
+  restricted_cash:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - RestrictedCashCurrent
+      - RestrictedCashAndCashEquivalentsAtCarryingValue
+      - RestrictedCash
+    ifrs_full:
+      - RestrictedCashAndCashEquivalents
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Restricted Cash
+    pdf_patterns:
+      - '^restricted\s+cash$'
+      - '^pledged\s+bank\s+deposits$'
+
+  prepaid_assets:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - PrepaidExpenseAndOtherAssetsCurrent
+      - PrepaidExpenseCurrent
+      - OtherAssetsCurrent
+    ifrs_full:
+      - CurrentPrepayments
+      - CurrentPrepaymentsAndCurrentAccruedIncome
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Prepaid Assets
+      - Other Current Assets
+    pdf_patterns:
+      - '^prepayments?(\s+and\s+other\s+current\s+assets)?$'
+      - '^prepaid\s+expenses?(\s+and\s+other\s+current\s+assets)?$'
+
+  inventory_raw_materials:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - InventoryRawMaterials
+      - InventoryRawMaterialsNetOfReserves
+      - InventoryRawMaterialsAndSupplies
+    ifrs_full:
+      - RawMaterials
+      - RawMaterialsAndProductionSupplies
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Raw Materials
+    pdf_patterns:
+      - '^raw\s+materials$'
+
+  inventory_wip:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - InventoryWorkInProcess
+      - InventoryWorkInProcessNetOfReserves
+    ifrs_full:
+      - WorkInProgress
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Work In Process
+    pdf_patterns:
+      - '^work\s+in\s+(process|progress)$'
+
+  inventory_finished_goods:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - InventoryFinishedGoods
+      - InventoryFinishedGoodsNetOfReserves
+    ifrs_full:
+      - FinishedGoods
+      - Merchandise
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Finished Goods
+    pdf_patterns:
+      - '^finished\s+goods$'
+
+  gross_ppe:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - PropertyPlantAndEquipmentGross
+      - PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetBeforeAccumulatedDepreciationAndAmortization
+    ifrs_full:
+      - PropertyPlantAndEquipmentGross
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Gross PPE
+    pdf_patterns:
+      - '^property,?\s+plant\s+and\s+equipment,?\s+gross$'
+      - '^gross\s+property,?\s+plant\s+and\s+equipment$'
+
+  accumulated_depreciation:
+    kind: instant
+    sign: abs
+    unit_type: currency
+    us_gaap:
+      - AccumulatedDepreciationDepletionAndAmortizationPropertyPlantAndEquipment
+      - PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAccumulatedDepreciationAndAmortization
+    ifrs_full:
+      - AccumulatedDepreciationAmortisationAndImpairmentPropertyPlantAndEquipment
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Accumulated Depreciation
+    pdf_patterns:
+      - '^accumulated\s+depreciation(\s+and\s+amorti[sz]ation)?$'
+
+  ppe_land_buildings:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - LandAndBuildingImprovements
+      - BuildingsAndImprovementsGross
+      - LandAndLandImprovements
+    ifrs_full:
+      - LandAndBuildings
+      - Buildings
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Buildings And Improvements
+      - Land And Improvements
+    pdf_patterns:
+      - '^(land\s+and\s+)?buildings(\s+and\s+improvements)?$'
+
+  ppe_machinery_equipment:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - MachineryAndEquipmentGross
+      - PropertyPlantAndEquipmentOther
+    ifrs_full:
+      - Machinery
+      - PlantAndMachinery
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Machinery Furniture Equipment
+    pdf_patterns:
+      - '^machinery(\s+and\s+equipment)?$'
+      - '^plant\s+and\s+machinery$'
+
+  ppe_cip:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - ConstructionInProgressGross
+      - ConstructionInProgress
+    ifrs_full:
+      - ConstructionInProgress
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Construction In Progress
+    pdf_patterns:
+      - '^construction\s+in\s+progress$'
+
+  rou_assets:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - OperatingLeaseRightOfUseAsset
+      - FinanceLeaseRightOfUseAsset
+    ifrs_full:
+      - RightofuseAssets
+      - RightOfUseAssets
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Leases
+      - Right Of Use Assets
+    pdf_patterns:
+      - '^right[-\s]of[-\s]use\s+assets$'
+      - '^operating\s+lease\s+right[-\s]of[-\s]use\s+assets$'
+
+  long_term_investments:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - LongTermInvestments
+      - MarketableSecuritiesNoncurrent
+      - AvailableForSaleSecuritiesDebtSecuritiesNoncurrent
+      - EquityMethodInvestments
+    ifrs_full:
+      - NoncurrentFinancialAssetsAtFairValueThroughProfitOrLoss
+      - InvestmentsAccountedForUsingEquityMethod
+      - NoncurrentFinancialAssets
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Investmentin Financial Assets
+      - Investments And Advances
+      - Long Term Equity Investment
+    pdf_patterns:
+      - '^long[-\s]term\s+investments$'
+      - '^investments\s+accounted\s+for\s+using\s+the\s+equity\s+method$'
+
+  retained_earnings:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - RetainedEarningsAccumulatedDeficit
+    ifrs_full:
+      - RetainedEarnings
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Retained Earnings
+    pdf_patterns:
+      - '^retained\s+(earnings|profits)$'
+      - '^accumulated\s+(deficit|losses)$'
+
+  total_liabilities:
+    kind: instant
+    sign: raw
+    unit_type: currency
+    us_gaap:
+      - Liabilities
+    ifrs_full:
+      - Liabilities
+    yfinance_statements: [bs]
+    yfinance_labels:
+      - Total Liabilities Net Minority Interest
+      - Total Liabilities
+    pdf_patterns:
+      - '^total\s+liabilities$'
