@@ -1,6 +1,6 @@
 [project]
 name = "company-deep-research"
-version = "2.5.0"
+version = "2.6.0"
 description = "Founder & CEO company operating anatomy compiler, AIS claim-grounded auditor, institutional PDF renderer, and AI agent skill built on primary filings and open public data."
 readme = "README.md"
 license = { file = "LICENSE" }

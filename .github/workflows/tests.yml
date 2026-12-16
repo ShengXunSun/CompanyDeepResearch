@@ -1,0 +1,20 @@
+name: Offline Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+      - name: Install locked dependencies
+        run: uv sync --frozen
+      - name: Run offline unit tests
+        run: uv run python -m unittest discover -s .agents/skills/company-deep-research/scripts/tests -v

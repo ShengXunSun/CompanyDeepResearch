@@ -12,14 +12,14 @@ from urllib.parse import quote, urlparse
 
 from ..blueprints import resolve_active_enrichers
 from ..entity_resolution import _LEGAL, filter_registry_records, normalize_entity_name
-from ..io_utils import DiskCache, HttpClient, RateLimiter, USPTO_ODP_LOCK, safe_float, utc_now_iso
+from ..io_utils import DiskCache, HttpClient, RateLimiter, USPTO_ODP_LOCK, redact_secrets, safe_float, utc_now_iso
 from ..model import FetchTier
 
 D = dict[str, Any]
-_UA = "CompanyDeepResearch/2.0 (institutional-research@example.com)"
+_UA = "CompanyDeepResearch/2.5"
 _STOP = frozenset("the a an in on at for of to with by from and or vs v into about after before is are was were be has have had will can announces launches reports releases sues settles agrees pays files cuts raises hires acquires ships updates beats misses warns how why ask show hn using guide api sdk gpu cpu driver cloud ai llm app q1 q2 q3 q4 fy revenue earnings stock shares ceo cfo sec doj ftc fda eu uk us".split())
 _PRE = _STOP | frozenset("justice department federal court judge antitrust probe case suit settlement order ruling indictment charges complaint report news blog release".split())
-_WRE, _VS, _AK = re.compile(r"[A-Za-z0-9][A-Za-z0-9&'.-]*"), re.compile(r"\s+(?:v\.?|vs\.?|versus)\s+", re.I), re.compile(r"[?&]api_key=[^&]*")
+_WRE, _VS = re.compile(r"[A-Za-z0-9][A-Za-z0-9&'.-]*"), re.compile(r"\s+(?:v\.?|vs\.?|versus)\s+", re.I)
 _m = lambda x: x if isinstance(x, Mapping) else {}
 _ms = lambda xs: [x for x in (xs or []) if isinstance(x, Mapping)]
 
@@ -74,10 +74,29 @@ def _headline(txt, tgt):
     return " ".join(ws[s:e])
 
 
-def _cd(s, l, t, st, n=0, ev=None, d="", u=None, now=None): return {"source_id": s, "label": l, "tier": t, "state": st, "records_count": n, "env_var": ev, "detail": d, "url": u, "fetched_at": now or utc_now_iso()}
+def _cd(s, l, t, st, n=0, ev=None, d="", u=None, now=None):
+    return {
+        "source_id": s,
+        "label": l,
+        "tier": t,
+        "state": st,
+        "records_count": n,
+        "env_var": ev,
+        "detail": redact_secrets(d),
+        "url": redact_secrets(u) if u else None,
+        "fetched_at": now or utc_now_iso(),
+    }
 def _cov(sp, st, n=0, det="", u=None): return _cd(sp.source_id, sp.label, sp.tier, st, n, sp.env_var, det, u or sp.url)
-def _err(sp, msg, u=None): return None, _cov(sp, "error", 0, msg, u), None
-def _prov(sid, u, ex=""): pid = f"prov:reg:{sid}"; return pid, {"prov_id": pid, "source_type": "registry_api", "source_id": sid, "source_url": u, "excerpt": ex[:150] or None}
+def _err(sp, msg, u=None): return None, _cov(sp, "error", 0, redact_secrets(msg), redact_secrets(u) if u else None), None
+def _prov(sid, u, ex=""):
+    pid = f"prov:reg:{sid}"
+    return pid, {
+        "prov_id": pid,
+        "source_type": "registry_api",
+        "source_id": sid,
+        "source_url": redact_secrets(u) if u else None,
+        "excerpt": redact_secrets(ex)[:150] or None,
+    }
 def _sig(sp, recs, rn=0, rs=None, sm="", pid=None): return {"source_id": sp.source_id, "matched_count": len(recs), "rejected_count": max(0, rn), "min_confidence": 0.72, "summary": sm or f"{len(recs)} verified ({rn} rej)", "records": recs, "rejected_samples": (rs or [])[:5], "prov_id": pid}
 def _ok(sp, rec, u, sm, n=1, rn=0, rs=None, ex=""): pid, pr = _prov(sp.source_id, u, ex or sm); return _sig(sp, [rec], rn, rs, sm, pid), _cov(sp, "fetched", n, sm, u), pr
 def _no(sp, sm, det, u=None, rn=0, rs=None): return _sig(sp, [], rn, rs, sm), _cov(sp, "partial", 0, det, u), None
@@ -127,7 +146,8 @@ def _simple(tmpl, rp, ns, ps, noun, lim, o):
     def _h(sp, c, key=""):
         ok = os.environ.get("OPENFDA_API_KEY", "") if o.get("fda") else ""
         u = tmpl.format(q=quote(c.name), key=quote(key), fk=f"&api_key={quote(ok)}" if ok else "")
-        pub, kw = _AK.sub("", u), ({"headers": {o["hdr"]: f"{o.get('hp', '')}{key}"}} if o.get("hdr") else {})
+        pub = redact_secrets(u, extra_secrets=tuple(x for x in (key, ok) if x))
+        kw = {"headers": {o["hdr"]: f"{o.get('hp', '')}{key}"}} if o.get("hdr") else {}
         def _req():
             if sp.source_id in c.caps:
                 if c.caps[sp.source_id] <= 0: return None, f"{sp.source_id} cap"
@@ -287,12 +307,13 @@ def _run_one(k, c):
     sp, fn = ent
     if sp.env_var and not (ak := os.environ.get(sp.env_var, "").strip()): return k, None, _cov(sp, "skipped_no_key", 0, f"Set {sp.env_var}"), None, None
     try: r = fn(sp, c, ak) if sp.env_var else fn(sp, c); return (k, *r, None) if len(r) == 3 else (k, *r)
-    except Exception as ex: return k, None, _cov(sp, "error", 0, f"{type(ex).__name__}: {ex}"), None, None
+    except Exception as ex: return k, None, _cov(sp, "error", 0, redact_secrets(f"{type(ex).__name__}: {ex}")), None, None
 
 def run_registries(identity: Any, blueprint: Any, cache: DiskCache | None = None, *, max_workers: int = 6, http: HttpClient | None = None, **hints: Any) -> tuple[dict[str, D], list[D], dict[str, D], D | None]:
     """Run active Tier-A registries concurrently with fault isolation and entity resolution."""
     active = resolve_active_enrichers(blueprint, identity)
-    ctx = _Ctx(identity, blueprint, http or HttpClient(os.environ.get("SEC_EDGAR_USER_AGENT", _UA), RateLimiter(0.1), 20.0, 2), cache, dict(hints))
+    reg_ua = os.environ.get("CDR_REGISTRY_USER_AGENT", "").strip() or _UA
+    ctx = _Ctx(identity, blueprint, http or HttpClient(reg_ua, RateLimiter(0.1), 20.0, 2), cache, dict(hints))
     sigs, cmap, prov, gseed = {}, {}, {}, None
     def _rec(r):
         nonlocal gseed; k, s, cv, p, sd = r; cmap[k] = cv

@@ -5,12 +5,33 @@ from datetime import date, datetime, timezone
 import hashlib, json, math, os, re, threading, time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 import requests
 
 from .model import ZONE_D_PATTERNS, Jurisdiction
 
 Res = tuple[Any | None, str | None]
 _SAFE, _RETRY = re.compile(r"[^A-Za-z0-9_-]+"), frozenset({429, 500, 502, 503, 504})
+_SECRET_ENV_VARS = (
+    "UK_COMPANIES_HOUSE_API_KEY",
+    "EDINET_API_KEY",
+    "USPTO_ODP_API_KEY",
+    "COURTLISTENER_TOKEN",
+    "DOL_API_KEY",
+    "OPENFDA_API_KEY",
+    "GITHUB_TOKEN",
+    "EIA_API_KEY",
+    "FRED_API_KEY",
+)
+_SECRET_QP_RE = re.compile(
+    r"([?&](?:api_key|apikey|subscription[-_]key|access_token|auth_token|token|key|secret)=)[^&#\s\"'<>]*",
+    re.I,
+)
+_SECRET_AUTH_RE = re.compile(
+    r"((?:Authorization|X-API-KEY)\s*[:=]\s*(?:Bearer|Token|Basic)?\s*)[^\s,\"';}\]]+",
+    re.I,
+)
+_ENV_LINE_RE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 _YF_ALLOW = frozenset(
     "symbol shortName longName exchange country city website sector industry longBusinessSummary fullTimeEmployees "
     "currency financialCurrency companyOfficers marketCap enterpriseValue sharesOutstanding beta currentPrice "
@@ -75,6 +96,60 @@ class DiskCache:
         except (OSError, ValueError, TypeError): p.unlink(missing_ok=True); return None
     def set_json(self, key: str, value: Any) -> Path: return atomic_write_json(self._p(key), value, indent=None)
     get, set = get_json, set_json
+def redact_secrets(text: str | None, extra_secrets: tuple[str, ...] = ()) -> str:
+    if not text:
+        return ""
+    out = _SECRET_QP_RE.sub(r"\1REDACTED", str(text))
+    out = _SECRET_AUTH_RE.sub(r"\1REDACTED", out)
+    secrets = [
+        cleaned
+        for raw_val in (*(os.environ.get(k, "") for k in _SECRET_ENV_VARS), *extra_secrets)
+        if (cleaned := str(raw_val or "").strip()) and len(cleaned) >= 4
+    ]
+    for sec in sorted(set(secrets), key=len, reverse=True):
+        out = out.replace(sec, "REDACTED")
+        encoded = quote(sec, safe="")
+        if encoded != sec:
+            out = out.replace(encoded, "REDACTED")
+    return out
+
+
+def load_dotenv_if_present(search_dirs: list[Path] | tuple[Path, ...] | None = None) -> Path | None:
+    if search_dirs is None:
+        here = Path(__file__).resolve()
+        candidates = [Path.cwd()]
+        for parent in here.parents:
+            if (parent / "pyproject.toml").is_file() or (parent / ".git").exists():
+                candidates.append(parent)
+                break
+    else:
+        candidates = [Path(d) for d in search_dirs]
+    seen: set[Path] = set()
+    for directory in candidates:
+        env_file = (directory / ".env").resolve()
+        if env_file in seen or not env_file.is_file():
+            continue
+        seen.add(env_file)
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            m = _ENV_LINE_RE.match(line)
+            if not m:
+                continue
+            key, val = m.group(1), m.group(2).strip()
+            if val and val[0] in ("'", '"'):
+                quote_ch = val[0]
+                end_idx = val.find(quote_ch, 1)
+                val = val[1:end_idx] if end_idx != -1 else val[1:]
+            elif " #" in val:
+                val = val.split(" #", 1)[0].rstrip()
+            if val:
+                os.environ.setdefault(key, val)
+        return env_file
+    return None
+
+
 class HttpClient:
     def __init__(self, user_agent: str, rate_limiter: RateLimiter | None = None, timeout: float = 25.0, max_retries: int = 3) -> None:
         self._s = requests.Session(); self._s.headers["User-Agent"] = user_agent; self._lim, self._to, self._ret = rate_limiter, timeout, max(0, max_retries)
@@ -83,13 +158,13 @@ class HttpClient:
         for i in range(self._ret + 1):
             if self._lim: self._lim.acquire()
             try: r = self._s.request(method.upper(), url, **kw)
-            except requests.RequestException as e: err, d = f"{type(e).__name__}: {e}", 0.75 * 2**i
+            except requests.RequestException as e: err, d = redact_secrets(f"{type(e).__name__}: {e}"), 0.75 * 2**i
             else:
                 if r.status_code in _RETRY: err, d = f"HTTP {r.status_code}", min(safe_float(r.headers.get("Retry-After")) or 0.75 * 2**i, 15.0)
                 elif r.status_code >= 400: return None, f"HTTP {r.status_code}"
                 else:
                     try: return (r.json() if expect_json else r.text), None
-                    except ValueError as e: return None, f"JSONDecodeError: {e}"
+                    except ValueError as e: return None, redact_secrets(f"JSONDecodeError: {e}")
             if i < self._ret: time.sleep(d)
         return None, err
     def get_json(self, url: str, **kw: Any) -> Res: return self.request("GET", url, **kw)

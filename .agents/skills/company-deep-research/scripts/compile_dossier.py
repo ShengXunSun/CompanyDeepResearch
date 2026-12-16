@@ -19,7 +19,7 @@ from cdr.adapters.fx_rates import fetch_annual_average_fx_rates, fetch_rolling_a
 from cdr.adapters.registries import build_static_tier_bc_coverage, run_registries
 from cdr.blueprints import classify_company_blueprint
 from cdr.brief_renderer import render_collection_brief, render_financial_tables_markdown
-from cdr.io_utils import DiskCache, assert_no_zone_d, atomic_write_json, atomic_write_text, infer_jurisdiction_from_country, infer_jurisdiction_from_ticker, safe_float, sanitize_yfinance_info, today_iso, to_serializable, utc_now_iso
+from cdr.io_utils import DiskCache, assert_no_zone_d, atomic_write_json, atomic_write_text, infer_jurisdiction_from_country, infer_jurisdiction_from_ticker, load_dotenv_if_present, redact_secrets, safe_float, sanitize_yfinance_info, today_iso, to_serializable, utc_now_iso
 from cdr.metrics import (
     calendarize_peer_series,
     compute_annual_anatomy,
@@ -46,8 +46,8 @@ _slug = lambda s: _SAFE.sub("_", (s or "item").strip()).strip("_") or "item"
 _dmp = lambda m: m.model_dump(mode="python")
 
 
-def _cov(sid, lbl, st, n=0, det="", tier="A_zero_key"): return {"source_id": sid, "label": lbl, "tier": tier, "state": st, "records_count": n, "env_var": None, "detail": det, "fetched_at": utc_now_iso()}
-def _ecov(sid, lbl, ex): return _cov(sid, lbl, "error", 0, f"{type(ex).__name__}: {ex}")
+def _cov(sid, lbl, st, n=0, det="", tier="A_zero_key"): return {"source_id": sid, "label": lbl, "tier": tier, "state": st, "records_count": n, "env_var": None, "detail": redact_secrets(det), "fetched_at": utc_now_iso()}
+def _ecov(sid, lbl, ex): return _cov(sid, lbl, "error", 0, redact_secrets(f"{type(ex).__name__}: {ex}"))
 def _ucik(r): return ((str(r[0]) if r and r[0] else None), (str(r[1]) if len(r) > 1 and r[1] else None)) if isinstance(r, tuple) else ((str(r) if r else None), None)
 def _seq(x): return [x] if isinstance(x, Mapping) else (x if isinstance(x, Sequence) and not isinstance(x, (str, bytes)) else ())
 def _mprov(dst, src):
@@ -146,6 +146,20 @@ def _load_and_validate_overlay(overlay: str | Path | Mapping[str, Any] | None, t
         raise ValueError(
             f"Overlay target_ticker '{declared}' does not match requested ticker '{target_ticker}'."
         )
+    if (ov_aa := _m(ov.get("asset_anatomy"))) and ov_aa.get("facilities"):
+        has_aa_src = bool(str(ov_aa.get("source") or "").strip()) or all(
+            isinstance(f, Mapping) and str(f.get("source") or f.get("note") or "").strip()
+            for f in ov_aa.get("facilities") or []
+        )
+        if not has_aa_src:
+            raise ValueError(
+                f"Overlay asset_anatomy.facilities for {target_ticker} must include a non-empty 'source' citation."
+            )
+    if (ov_cp := _m(ov.get("capital_plan"))) and (ov_cp.get("capex_projects") or ov_cp.get("financing_plans")):
+        if not str(ov_cp.get("source") or "").strip():
+            raise ValueError(
+                f"Overlay capital_plan for {target_ticker} must include a non-empty 'source' citation."
+            )
     assert_no_zone_d(ov, path="overlay")
     return ov
 
@@ -535,6 +549,7 @@ def compile_company_anatomy(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    load_dotenv_if_present()
     p = argparse.ArgumentParser(description="Compile v2 company_anatomy.json dossier.")
     p.add_argument("--ticker", required=True); p.add_argument("--peers", default=""); p.add_argument("--pdf", action="append", default=None)
     for f in (
