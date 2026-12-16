@@ -57,6 +57,7 @@
       }
     ]
   },
+  "segments_source": "Illustrative Form 10-Q (Q3 2026), Segment Note",
   "segments": [
     {
       "name": "Core Equipment Systems",
@@ -98,7 +99,8 @@
     "operating_split": [
       {
         "dimension": "9M 2026 Revenue Mix",
-        "segments": [
+        "segments_source": "Illustrative Form 10-Q (Q3 2026), Segment Note",
+  "segments": [
           {"label": "North America", "pct": 58.0},
           {"label": "Europe", "pct": 27.0},
           {"label": "Asia-Pacific & RoW", "pct": 15.0}
@@ -124,6 +126,7 @@
     ]
   },
   "operating_org": {
+    "source": "Illustrative Form 10-K (FY2025), Item 1 Business & Leadership",
     "title": "Operating Organization",
     "apex_title": "Chief Executive Officer & Executive Committee",
     "apex_leader": "Single-class board oversight",

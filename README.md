@@ -14,7 +14,7 @@ Every schema object, chart caption, and report paragraph is validated determinis
 
 | Zone | Scope | Policy |
 | :--- | :--- | :--- |
-| **Zone A** | Verifiable historical facts (audited annual filings, unaudited interim/quarterly filings, agency registries) | **Required** (cited inline; tied within `<= 2%` to `company_anatomy.json`) |
+| **Zone A** | Verifiable historical facts (audited annual filings, unaudited interim/quarterly filings, agency registries) | **Required** (cited inline; every mention tied within half-ULP display rounding to `company_anatomy.json`) |
 | **Zone B** | Attributed management commitments (contractual CapEx under `IAS 16.74(c)` / `Reg S-K Item 303(b)(1)`, debt maturity schedules, undrawn facilities, disclosed goals) | **Permitted** only with explicit filing attribution and historical phrasing |
 | **Zone C** | Observable structural mechanics, causal trend attribution, peer-median operational/credit verdicts, and bilateral monitoring triggers (`Clears >= X` vs. `Escalates <= Y`) | **Permitted** (strictly non-predictive) |
 | **Zone D** | Forward financial forecasts (`FY20XXE`, `projected revenue`), DCF valuations, price targets, and Buy / Hold / Sell ratings | **Forbidden** (blocked at Pydantic model validation, chart export, and report audit time) |
@@ -50,10 +50,10 @@ Inputs: --ticker  --peers  [--comp-currency USD]  [--pdf <FILING.pdf>]  [--overl
 +---------------------------------------------------------------------------------------------------+
 | 3. CANONICAL TRUTH + 12 CHARTS + AIS AUDITOR + INSTITUTIONAL PDF                                  |
 |   - company_anatomy.json (validated against Draft 2020-12 JSON Schema, zero Zone D)               |
-|   - financial_anatomy_tables.md (Sections 1-7) + collection_brief.md + coverage_manifest.json     |
+|   - financial_anatomy_tables.md (Sections 1-8) + collection_brief.md + coverage_manifest.json     |
 |   - Up to 12 ticker-free, company-name-only charts across 7 visual families (Altair + Matplotlib) |
-|   - scripts/audit_report.py: 10-pillar, numeric tie-outs, numbered [N] -> Sources, Zone-D & DQC   |
-|   - scripts/render_pdf.py: Page 1 Title/Index, clickable [N] citations, WCAG AA+ ReportLab PDF    |
+|   - scripts/audit_report.py: structure, Zone-D, every-mention half-ULP tie-outs, evidence map     |
+|   - scripts/render_pdf.py: release-gated SHA-256 bound PDF, Page 1 Integrity Box + Index + links  |
 +---------------------------------------------------------------------------------------------------+
 ```
 
@@ -71,13 +71,13 @@ cd CompanyDeepResearch
 uv sync --frozen
 ```
 
-Or with standard `pip`:
+Or with standard `pip` *(pinned via exported `requirements.txt`)*:
 
 ```bash
 python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 # Windows PowerShell: .\.venv\Scripts\Activate.ps1
-pip install requests yfinance pandas pyyaml beautifulsoup4 lxml pydantic altair vl-convert-python matplotlib reportlab pillow pdfplumber jsonschema
+pip install -r requirements.txt
 ```
 
 *(Optional)* Install Docling if you want `--prefer-docling` for complex non-US PDF layouts (default uses lightweight `pdfplumber`):
@@ -86,14 +86,14 @@ pip install requests yfinance pandas pyyaml beautifulsoup4 lxml pydantic altair 
 uv sync --extra docling
 ```
 
-*(Recommended for US SEC EDGAR)* Copy `.env.example` to `.env` (`compile_dossier.py` loads `.env` automatically from the working directory or repo root without overwriting exported shell variables) or export your SEC Fair Access User-Agent header. `SEC_EDGAR_USER_AGENT` is sent only to SEC EDGAR (`sec.gov`) and never to other public registries or company status pages:
+*(Recommended for US SEC EDGAR)* Copy `.env.example` to `.env`, uncomment `SEC_EDGAR_USER_AGENT` with your own real contact email (`compile_dossier.py` loads `.env` automatically from the working directory or repo root without overwriting exported shell variables and warns once if a placeholder `example.com` header is used on live SEC requests), or export it in your shell. `SEC_EDGAR_USER_AGENT` is sent only to SEC EDGAR (`sec.gov`) and never to other public registries or company status pages:
 
 ```bash
 # Linux/macOS
-export SEC_EDGAR_USER_AGENT="MyResearchApp/1.0 (contact@example.com)"
+export SEC_EDGAR_USER_AGENT="MyResearchApp/1.0 (your-real-email@your-domain.com)"
 
 # Windows PowerShell
-$env:SEC_EDGAR_USER_AGENT = "MyResearchApp/1.0 (contact@example.com)"
+$env:SEC_EDGAR_USER_AGENT = "MyResearchApp/1.0 (your-real-email@your-domain.com)"
 ```
 
 ### 2. Compile a Company Dossier (`compile_dossier.py`)
@@ -117,17 +117,17 @@ uv run python .agents/skills/company-deep-research/scripts/compile_dossier.py \
   --output-dir research_output/1810.HK
 ```
 
-To add verified Zone-A/B overlay disclosures (such as facilities, capital plans, or governance records), copy [`examples/sample_overlay.json`](examples/sample_overlay.json) into `research_output/<TICKER>/overlay.json`, replace every illustrative field with primary-filing facts for your target issuer, set `"target_ticker": "<TICKER>"`, remove `"is_demo"` and `"overlay_kind"`, and pass `--overlay research_output/<TICKER>/overlay.json`. Live compiler runs reject demo/template overlays (`is_demo: true`, `overlay_kind: "demo_template"`) or mismatched `target_ticker` values so illustrative data cannot contaminate a real company dossier.
+To add verified Zone-A/B overlay disclosures (such as facilities, capital plans, or governance records), copy [`examples/sample_overlay.json`](examples/sample_overlay.json) into `research_output/<TICKER>/overlay.json`, replace every illustrative field with primary-filing facts for your target issuer, set `"target_ticker": "<TICKER>"`, keep explicit `"source"` citations on every curated section and fact, remove `"is_demo"` and `"overlay_kind"`, and pass `--overlay research_output/<TICKER>/overlay.json`. Live compiler runs enforce strict overlay validation (rejecting demo/template overlays, missing or conflicting `target_ticker` / `identity.ticker` / `facts[].ticker`, mixed overlay currencies, and unsourced sections) and apply point-in-time `data_cutoff_date` filtering before bitemporal deduplication.
 
 Outputs written to `research_output/<TICKER>/`:
 - `company_anatomy.json`: canonical Pydantic-validated dossier (`schema_version: "2.0"`)
-- `financial_anatomy_tables.md`: audited annual, quarterly, LTM, Asset/PP&E Anatomy, 5-Step DuPont, CFO Ratios, Target vs. Peer Ratio Benchmark Matrix (`5D`), Multi-Year Trend & Trajectory Diagnostics (`5E`), FX-Adjusted Peers (`6`), and Drift Events (`7`)
-- `collection_brief.md`: concise CEO/CFO research brief with sector blueprint, trajectory health (`Improving` / `Deteriorating` / `Basis-Break`), entity-resolution rejections, and coverage audit
+- `financial_anatomy_tables.md`: audited annual, quarterly, LTM, Asset/PP&E Anatomy, 5-Step DuPont, CFO Ratios, Target vs. Peer Ratio Benchmark Matrix (`5D`), Multi-Year Trend & Trajectory Diagnostics (`5E`), FX-Adjusted Peers (`6`), Drift Events (`7`), and Assumptions & Adjustments Register (`8`, annual + LTM)
+- `collection_brief.md`: concise CEO/CFO research brief with sector blueprint, trajectory health (`Improving` / `Deteriorating` / `Basis-Break`), entity-resolution rejections, prompt-injection flags, and coverage audit
 - `coverage_manifest.json`: Tier A/B/C coverage and blind-spot tracker
-- `evidence/slices/`: compact filing section extracts (`10-K`, `10-Q`, `20-F`, `DEF 14A`, `8-K`, `6-K`)
+- `evidence/slices/`: untrusted-data-wrapped compact filing section extracts (`10-K`, `10-Q`, `20-F`, `DEF 14A`, `8-K`, `6-K`)
 - `charts/`: up to 12 PNG figures across all seven visual families (company names only; zero ticker symbols)
 
-### 3. Re-render Charts, Run the AIS Audit, and Compile the PDF
+### 3. Re-render Charts, Run the Deterministic Audit, and Compile the Release-Gated PDF
 
 ```bash
 # Re-render charts after updating company_anatomy.json
@@ -135,15 +135,15 @@ uv run python .agents/skills/company-deep-research/scripts/render_charts.py \
   --anatomy research_output/<TICKER>/company_anatomy.json \
   --update-anatomy
 
-# Run deterministic structure, Zone-D, citation-presence, causal-inference, and rounding-aware dossier tie-out audit
-# Optionally pass --evidence-map research_output/<TICKER>/claim_evidence.json to validate claim-level supporting passages
+# Run deterministic structure, Zone-D, citation-presence, causal-inference, and every-mention half-ULP dossier tie-out audit
+# Optionally pass --evidence-map research_output/<TICKER>/claim_evidence.json to verify supporting passages against saved evidence
 uv run python .agents/skills/company-deep-research/scripts/audit_report.py \
   --report research_output/<TICKER>/ceo_company_report.md \
   --anatomy research_output/<TICKER>/company_anatomy.json \
   --require-charts \
   --output research_output/<TICKER>/audit_report.json
 
-# Compile the institutional executive PDF (automatic Page 1 Title Page + clickable Index + clickable [N] -> Sources links)
+# Compile the release-gated institutional executive PDF (SHA-256 artifact binding, Page 1 Integrity Summary + clickable Index + clickable [N] -> Sources links)
 uv run python .agents/skills/company-deep-research/scripts/render_pdf.py \
   --input research_output/<TICKER>/ceo_company_report.md \
   --output research_output/<TICKER>/ceo_company_report.pdf \
@@ -151,7 +151,10 @@ uv run python .agents/skills/company-deep-research/scripts/render_pdf.py \
   --ticker "<TICKER>" \
   --jurisdiction "<Jurisdiction>" \
   --archetype "<Sector Blueprint>" \
-  --as-of YYYY-MM-DD
+  --as-of YYYY-MM-DD \
+  --anatomy research_output/<TICKER>/company_anatomy.json \
+  --audit-json research_output/<TICKER>/audit_report.json \
+  --release
 ```
 
 ---
@@ -213,7 +216,7 @@ All core financial compilation, SEC EDGAR ingestion, ECB/Frankfurter IAS 21 FX t
 
 ## Running the Offline Behavioral Test Suite
 
-The offline test suite runs automatically on GitHub Actions (`.github/workflows/tests.yml`) with zero network calls and validates schema integrity, bitemporal restatements, LTM normalization, IAS 21 FX calendarization, Dual ROIC with disclosed tax/operating-cash assumptions, peer ratio medians, basis-break protection, demo-overlay rejection, secret redaction and email scoping, `.env` loading, chart generation, strict metric/period/currency tie-outs, numbered citations (`[N]` -> `## Sources`), Page 1 Title/Index accuracy, PDF bookmarks/links, and WCAG PDF contrast:
+The offline test suite runs automatically on GitHub Actions (`.github/workflows/tests.yml`) with zero network calls and validates schema integrity, bitemporal restatements and `overlay_override` drift, point-in-time cutoff filtering, LTM normalization, IAS 21 FX calendarization, Dual ROIC with disclosed annual and LTM assumptions, neutral Altman Z'' bands, peer ratio medians, basis-break protection, strict overlay validation and demo-overlay rejection, untrusted-text sanitization, secret redaction and SEC placeholder UA warnings, EU ESEF missing-LEI guards, `.env` loading, chart generation, every-mention half-ULP global-currency tie-outs, passage-checked evidence maps, release-gated SHA-256 PDF binding, numbered citations (`[N]` -> `## Sources`), Page 1 Integrity Summary and Index accuracy, PDF bookmarks/links, and WCAG PDF contrast:
 
 ```bash
 uv run python -m unittest discover -s .agents/skills/company-deep-research/scripts/tests -v

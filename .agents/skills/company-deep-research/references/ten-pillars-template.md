@@ -16,17 +16,8 @@ Use this exact heading hierarchy when drafting `ceo_company_report.md`. Every he
 
 ### Data integrity and evidence quality statement
 
-Populate this table from `audit_report.json["data_integrity_summary"]` and Section `8` (`Assumptions & Adjustments Register`) of `financial_anatomy_tables.md` so skeptical readers see immediately what was verified programmatically versus what requires manual source inspection [3].
-
-| Data quality indicator | Observed result |
-| :--- | :--- |
-| Dossier tie-outs verified (rounding-aware) | <V>/<N> headline metrics tied to `company_anatomy.json` (issuer, metric, period, currency) |
-| Unresolved tie-out discrepancies or missing | <K> (`0` required for clean pass) |
-| Quantitative paragraphs with inline citation | <C>/<T> paragraphs carry numbered `[N]` links to `## Sources` |
-| Assumption-dependent calculations | <A> items (see Assumptions & Adjustments Register in Pillar 3 / Section `8`) |
-| Unsupported causal-inference flags | <U> (causal inferences require filing attribution or alternative explanations) |
-| Zone-D forecast or valuation violations | `0` |
-| Semantic source verification | <`claim_evidence.json` validated (`M` claims mapped) OR manual filing verification required> |
+> [!IMPORTANT]
+> Do not hand-copy or pre-fill `0` counts in a manual Data Integrity table. Generate this summary programmatically with `scripts/audit_report.py --write-integrity-md research_output/<TICKER>/data_integrity_summary.md` and bind the PDF cover directly to the verified audit with `scripts/render_pdf.py --release --audit-json research_output/<TICKER>/audit_report.json`. Any manual table in Markdown that contradicts `audit_report.json` triggers `INTEGRITY_TABLE_MISMATCH` (`ERROR`).
 
 | Dimension | Verified fact |
 | :--- | :--- |
@@ -138,7 +129,7 @@ State the exact unit scale (for example, `($ in millions)`) above the table, mar
 
 ### Causal trend evaluation: why each P&L and cash-flow line moved
 
-Evaluate every operating line from Section `5E` of `financial_anatomy_tables.md` (`Revenue`, `Gross Profit & Gross Margin`, `EBIT & EBIT Margin`, `EBITDA`, `Net Income`, `CFO`, `CapEx & FCF`, and `Operating ROIC`). Never restate arithmetic tautologically ("profit fell because margin fell"); decompose each movement into concrete causal drivers (unit volume, ASP/mix, input-cost inflation, fixed-cost operating leverage, R&D investment cadence, working-capital absorption, or non-operating FVTPL/tax noise), state explicitly whether the trend is rising, falling, volatile, or inflecting, and judge operational health strictly within Zone C [Interim Filings; Annual Filings; company_anatomy.json].
+Evaluate every operating line from Section `5E` of `financial_anatomy_tables.md` (`Revenue`, `Gross Profit & Gross Margin`, `EBIT & EBIT Margin`, `EBITDA`, `Net Income`, `CFO`, `CapEx & FCF`, and `Operating ROIC`). Never restate arithmetic tautologically ("profit fell because margin fell") and never invent a cause when filings do not explain a historical variance. Report filing-attributed drivers or multi-factor quantitative decompositions (unit volume, ASP/mix, input-cost inflation, fixed-cost operating leverage, R&D investment cadence, working-capital absorption, or non-operating FVTPL/tax noise), state explicitly when a variance is unexplained in primary filings, note alternative explanations for any historical causal inference, and judge operational health strictly within Zone C [1, 2, 3].
 
 | Operating trend line | Observed trajectory (FY to LTM) | Causal driver breakdown (why it rose, fell, or turned volatile) | Operational evaluation (Zone C) |
 | :--- | :--- | :--- | :--- |
@@ -150,7 +141,7 @@ Evaluate every operating line from Section `5E` of `financial_anatomy_tables.md`
 
 ### Accounting, restatement, and taxonomy drift disclosure
 
-Summarize every `drift_events` entry from bitemporal ingestion in `company_anatomy.json` (`restatement` where revised values differ from `as_reported_value` by more than 1%, `taxonomy_switch` across fiscal years, `segment_boundary`, and `kpi_redefinition`), or confirm explicitly that zero drift events occurred [company_anatomy.json, Bitemporal Audit].
+Summarize every `drift_events` entry from bitemporal ingestion in `company_anatomy.json` (`restatement` where revised filing values differ from `as_reported_value` by more than 1%, `overlay_override` where a curated overlay replaces a filing or XBRL fact, `taxonomy_switch` across fiscal years, `segment_boundary`, and `kpi_redefinition`), or confirm explicitly that zero drift events occurred [3].
 
 | Period | Drift type | Subject | As-reported versus restated detail | Provenance ID |
 | :--- | :--- | :--- | :--- | :--- |
@@ -261,7 +252,7 @@ Report the **latest LTM/interim** and multi-year audited 5-step DuPont ROE decom
 | Working-capital efficiency and quality | DSO, DIO, DPO, CCC, Inventory turns, AR turns, AP turns, PP&E turns, IAS 7 supplier finance, inventory provision rate, IAS 37 warranties, and customer deposits | <Interim Val> | <FY Val> | <Cash-cycle velocity, payable-finance concentration, reserve adequacy, and customer float> [Interim Filings; IAS 7; IAS 37; company_anatomy.json] |
 | Solvency and coverage | Debt/EBITDA, FFO/Debt, CFO/Debt, and EBIT/Interest coverage | <Interim Val> | <FY Val> | <Cash-flow debt service cushion and fixed-charge coverage> [Interim Debt Note] |
 | Reinvestment and asset age | CapEx/D&A, PP&E % depreciated, CIP % of Gross PP&E, and remaining life | <Interim Val> | <FY Val> | <Growth versus maintenance CapEx intensity and plant age> [Interim PP&E Note] |
-| Earnings quality and solvency | Sloan accrual ratio and accounting-only Altman Z''-Score | <Interim Val> | <FY Val> | <Accrual quality; Z'' Safe >2.6, Grey 1.1 to 2.6, Distress <1.1; omit Z'' for banks> [company_anatomy.json] |
+| Earnings quality and solvency | Sloan accrual ratio and accounting-only Altman Z''-Score | <Interim Val> | <FY Val> | <Accrual quality; neutral accounting-cushion bands Band A (>2.60), Band B (1.10-2.60), Band C (<1.10); omit Z'' for banks> [3] |
 
 ![Figure 7b: Latest interim balance-sheet asset anatomy, LTM and multi-year DuPont ROE decomposition, and CFO solvency ratios (Source: Interim and Annual Filings; company_anatomy.json)](charts/07b_asset_and_balance_sheet_ratios.png)
 
@@ -282,7 +273,7 @@ Benchmark every core ratio in per-ratio rows against named operating peers and t
 
 #### Multi-year ratio trajectories and future CEO/CFO monitoring triggers (Zone C)
 
-Evaluate every ratio showing multi-year drift, LTM inflection, or EBIT basis break in Section `5E` of `financial_anatomy_tables.md`. Respect metric polarity (`health_direction`: falling `Net Debt/EBITDA` is improving, whereas rising `Sloan Accrual` or `DIO` is deteriorating), anchor seasonal metrics (such as Finished Goods share) to same-period historical norms (`H1 vs. H1` or `FY vs. FY`), and phrase every Zone-C watchpoint as a **neutral two-way trigger (`>= X` clears; `<= Y` escalates)** with zero predictive wording ("once X normalizes", "will recover") or Zone-D forecasts [Interim Filings; company_anatomy.json].
+Evaluate every ratio showing multi-year drift, LTM inflection, or EBIT basis break in Section `5E` of `financial_anatomy_tables.md`. Respect metric polarity (`health_direction`: falling `Net Debt/EBITDA` is improving, whereas rising `Sloan Accrual` or `DIO` is deteriorating), anchor seasonal metrics (such as Finished Goods share) to same-period historical norms (`H1 vs. H1` or `FY vs. FY`), and phrase every Zone-C watchpoint as a **neutral two-way trigger (`>= X` clears; `<= Y` escalates)** anchored to cited debt covenants, credit-agency thresholds, or observed historical bands (never AI-invented cutoffs) with zero predictive wording ("once X normalizes", "will recover") or Zone-D forecasts [2, 3].
 
 | Ratio & multi-year path (FY to LTM) | Trajectory verdict (good or bad & why) | What CEO and CFO must pay attention to in upcoming filings (two-way Zone-C trigger) |
 | :--- | :--- | :--- |
@@ -380,8 +371,8 @@ Editorial rule for every section: report what happened, who said it, what the ev
 
 Follow these exact rules so `scripts/audit_report.py` passes with zero errors and zero warnings and `scripts/render_pdf.py` produces clean pagination:
 
-1. **Page 1 Title Page, clickable Index, and Cover H1 handling.** Start the file with `# <Company Name> (<TICKER>): Founder and CEO operating anatomy`. For multi-section reports (`>= 2` Level-2 `##` headings), `scripts/render_pdf.py` automatically renders a dedicated **Page 1 Title Page** with the navy hero cover, metadata bar, epistemic scope notice, and a **clickable Report Index** listing every Level-2 section (`Executive Anatomy Card`, `Pillar 1` through `Pillar 10`, and `Sources`) with exact two-pass page numbers plus PDF sidebar outline bookmarks, starting the report body cleanly on Page 2 while suppressing a duplicate leading H1. Pass `--no-title-page` only if you want a compact single-flow header without a cover page.
-2. **Numbered AIS claim-level citations and `## Sources` registry.** Keep inline citations compact by labeling every source numerically (`[1]`, `[1, 3]`) and listing each full source description once in the trailing `## Sources` table (`| Ref | Source |`). Every substantive prose paragraph or list item containing 2 or more numeric assertions (currency amounts, percentages, `bps`, or `pp`) must carry an inline citation `[N]`. `scripts/audit_report.py` enforces at least 10 citations report-wide, at least 1 per pillar, and zero dangling citation numbers (`SOURCES_SECTION_MISSING` and `CITATION_DANGLING_NUMBER` fail audit). Plain Markdown links `[label](https://...)`, GitHub alerts `[!IMPORTANT]`, and structural flags like `[Basis]` do not count as citations. In the compiled PDF, every `[N]` renders as a clickable internal link jumping directly to entry `[N]` in `## Sources`; legacy verbose `[Source A; Source B]` reports without `## Sources` are also auto-converted on PDF compilation unless `--no-auto-number-citations` is passed.
+1. **Page 1 Title Page, programmatic integrity box, clickable Index, and Cover H1 handling.** Start the file with `# <Company Name> (<TICKER>): Founder and CEO operating anatomy`. For multi-section reports (`>= 2` Level-2 `##` headings), `scripts/render_pdf.py` automatically renders a dedicated **Page 1 Title Page** with the navy hero cover, metadata bar, epistemic scope notice, programmatic **Evidence & Integrity Summary** box (when bound with `--audit-json`, or an explicit draft warning when unbound), and a **clickable Report Index** listing every Level-2 section (`Executive Anatomy Card`, `Pillar 1` through `Pillar 10`, and `Sources`) with exact two-pass page numbers plus PDF sidebar outline bookmarks, starting the report body cleanly on Page 2 while suppressing a duplicate leading H1. Pass `--release --audit-json research_output/<TICKER>/audit_report.json` for release builds so SHA-256 artifact hashes are verified before writing any PDF. Pass `--no-title-page` only if you want a compact single-flow header without a cover page.
+2. **Numbered citations and `## Sources` registry.** Keep inline citations compact by labeling every source numerically (`[1]`, `[1, 3]`) and listing each full source description once in the trailing `## Sources` table (`| Ref | Source |`). Every substantive prose paragraph or list item containing 2 or more numeric assertions (currency amounts, percentages, `bps`, or `pp`) must carry an inline citation `[N]`. `scripts/audit_report.py` enforces at least 10 citations report-wide, at least 1 per pillar, and zero dangling citation numbers (`SOURCES_SECTION_MISSING` and `CITATION_DANGLING_NUMBER` fail audit). Plain Markdown links `[label](https://...)`, GitHub alerts `[!IMPORTANT]`, and structural flags like `[Basis]` do not count as citations. In the compiled PDF, every `[N]` renders as a clickable internal link jumping directly to entry `[N]` in `## Sources`; legacy verbose `[Source A; Source B]` reports without `## Sources` are also auto-converted on PDF compilation unless `--no-auto-number-citations` is passed.
 3. **Table column limit.** Keep tables to 7 or fewer columns whenever possible. `render_pdf.py` shrinks table typography to 7.2pt at 7 to 8 columns and 6.7pt at 9 or more columns. Split wide multi-year financial tables into two focused tables (Income and Margins in one table, Cash Flow and Balance Sheet in another).
 4. **Short headers and numeric alignment.** Keep column headers short (1 to 3 words) and use Markdown alignment markers (`:---` for text, `---:` for numbers, `:---:` for compact flags).
 5. **Explicit table scales and period labels.** Put the unit scale in the table header or the line immediately above the table (for example, `($ in millions)` or `($ in billions)`) and label the latest fiscal year column (`FY2025`), latest quarter, and LTM row explicitly. `scripts/audit_report.py` uses those hints to verify latest-FY Revenue, EBIT, CFO, CapEx, Statement FCF, Cash, and Total Debt plus latest-quarter Revenue and LTM Revenue against `company_anatomy.json`.
