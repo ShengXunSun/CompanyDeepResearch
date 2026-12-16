@@ -107,16 +107,17 @@ uv run python .agents/skills/company-deep-research/scripts/compile_dossier.py \
   --output-dir research_output/MSFT
 ```
 
-Cross-border mixed-currency example (Hong Kong / China, Japan, UK, or EU issuer with IAS 21 USD peer normalization, optional primary filing PDF, and curated Zone-A/B overlay):
+Cross-border mixed-currency example (Hong Kong / China, Japan, UK, or EU issuer with IAS 21 USD peer normalization and optional primary filing PDF):
 
 ```bash
 uv run python .agents/skills/company-deep-research/scripts/compile_dossier.py \
   --ticker 1810.HK \
   --peers AAPL,1211.HK,005930.KS,TSLA \
   --comp-currency USD \
-  --overlay examples/sample_overlay.json \
   --output-dir research_output/1810.HK
 ```
+
+To add verified Zone-A/B overlay disclosures (such as facilities, capital plans, or governance records), copy [`examples/sample_overlay.json`](examples/sample_overlay.json) into `research_output/<TICKER>/overlay.json`, replace every illustrative field with primary-filing facts for your target issuer, set `"target_ticker": "<TICKER>"`, remove `"is_demo"` and `"overlay_kind"`, and pass `--overlay research_output/<TICKER>/overlay.json`. Live compiler runs reject demo/template overlays (`is_demo: true`, `overlay_kind: "demo_template"`) or mismatched `target_ticker` values so illustrative data cannot contaminate a real company dossier.
 
 Outputs written to `research_output/<TICKER>/`:
 - `company_anatomy.json`: canonical Pydantic-validated dossier (`schema_version: "2.0"`)
@@ -211,7 +212,7 @@ All core financial compilation, SEC EDGAR ingestion, ECB/Frankfurter IAS 21 FX t
 
 ## Running the Offline Behavioral Test Suite
 
-The 50-test suite runs completely offline (zero network calls) and validates schema integrity, bitemporal restatements, LTM normalization, IAS 21 FX calendarization, Dual ROIC, peer ratio medians, basis-break protection, chart generation, AIS/Zone-D and numbered-citation (`[N]` -> `## Sources`) auditor gates, Page 1 Title/Index accuracy, PDF bookmarks/links, and WCAG PDF contrast:
+The 51-test suite runs completely offline (zero network calls) and validates schema integrity, bitemporal restatements, LTM normalization, IAS 21 FX calendarization, Dual ROIC, peer ratio medians, basis-break protection, demo-overlay rejection, chart generation, AIS/Zone-D and numbered-citation (`[N]` -> `## Sources`) auditor gates, Page 1 Title/Index accuracy, PDF bookmarks/links, and WCAG PDF contrast:
 
 ```bash
 uv run python -m unittest discover -s .agents/skills/company-deep-research/scripts/tests -v

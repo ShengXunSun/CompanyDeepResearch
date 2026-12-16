@@ -38,6 +38,8 @@ from cdr.model import CompanyAnatomy, CompanyIdentity, SectorBlueprint
 D = dict[str, Any]
 _SAFE, _SRCS = re.compile(r"[^A-Za-z0-9._-]+"), frozenset("sec_xbrl sec_filing yfinance pdf_table registry_api curated_overlay derived".split())
 _OV_DIR = ("operating_kpi", "geography", "capital_structure", "operating_org", "governance")
+_DEMO_OVERLAY_KINDS = frozenset({"demo", "demo_template", "sample", "example", "illustrative", "template"})
+_DEMO_BOOL_KEYS = ("is_demo", "demo", "is_sample", "is_illustrative")
 _m = lambda x: x if isinstance(x, Mapping) else {}
 _rows = lambda x: [dict(r) for r in (x or []) if isinstance(r, Mapping)]
 _slug = lambda s: _SAFE.sub("_", (s or "item").strip()).strip("_") or "item"
@@ -110,6 +112,44 @@ def _call_fx_fetcher(
     return fx_fn(currencies, years, **kwargs)
 
 
+def _is_truthy_flag(val: Any) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        return val.strip().lower() in {"1", "true", "yes", "y"}
+    return False
+
+
+def _load_and_validate_overlay(overlay: str | Path | Mapping[str, Any] | None, target_ticker: str) -> D:
+    if overlay is None:
+        return {}
+    raw = dict(overlay) if isinstance(overlay, Mapping) else json.loads(Path(overlay).read_text("utf-8"))
+    if not isinstance(raw, Mapping):
+        raise ValueError("Overlay must be a JSON object.")
+    ov = dict(raw)
+    meta = _m(ov.get("_meta"))
+    if any(_is_truthy_flag(ov.get(k)) or _is_truthy_flag(meta.get(k)) for k in _DEMO_BOOL_KEYS):
+        raise ValueError(
+            f"Refusing demo or illustrative overlay for live ticker {target_ticker}. "
+            "Copy the template, replace all values with verified filings, and remove demo flags before compiling."
+        )
+    kind = str(ov.get("overlay_kind") or meta.get("overlay_kind") or "").strip().lower()
+    if kind in _DEMO_OVERLAY_KINDS:
+        raise ValueError(
+            f"Refusing overlay_kind='{kind}' template for live ticker {target_ticker}. "
+            "Copy the template, populate verified filings, and remove overlay_kind before compiling."
+        )
+    declared = str(ov.get("target_ticker") or _m(ov.get("identity")).get("ticker") or "").strip().upper()
+    if declared and declared != target_ticker:
+        raise ValueError(
+            f"Overlay target_ticker '{declared}' does not match requested ticker '{target_ticker}'."
+        )
+    assert_no_zone_d(ov, path="overlay")
+    return ov
+
+
 def _merge_asset_anatomy(auto_aa: D | None, ov_aa: Mapping[str, Any] | None) -> D | None:
     if not auto_aa and not ov_aa:
         return None
@@ -178,7 +218,9 @@ def compile_company_anatomy(
     chart_renderer: Callable[[CompanyAnatomy, Path | str], list[D]] | None = None,
 ) -> CompanyAnatomy:
     """Compile a validated CompanyAnatomy dossier and write canonical JSON/Markdown outputs."""
-    tk = ticker.strip().upper(); out = Path(output_dir) if output_dir else Path("research_output") / _slug(tk); out.mkdir(parents=True, exist_ok=True)
+    tk = ticker.strip().upper()
+    ov: D = _load_and_validate_overlay(overlay, tk)
+    out = Path(output_dir) if output_dir else Path("research_output") / _slug(tk); out.mkdir(parents=True, exist_ok=True)
     cache = DiskCache(Path(cache_dir) if cache_dir else out / ".cache", read_enabled=not no_cache)
     if yf_fetcher is None: from cdr.adapters.yfinance_adapter import fetch_yfinance_data as yf_fetcher
     if edgar_adapter is None: from cdr.adapters.sec_edgar import EdgarAdapter; edgar_adapter = EdgarAdapter(cache)
@@ -211,9 +253,7 @@ def compile_company_anatomy(
         except Exception as ex: cov.append(_ecov("registries", "Registries", ex))
     cov.extend(build_static_tier_bc_coverage(ident, bp))
 
-    ov: D = {}
     if overlay is not None:
-        ov = dict(overlay) if isinstance(overlay, Mapping) else json.loads(Path(overlay).read_text("utf-8")); assert_no_zone_d(ov, path="overlay")
         if ov_id := _m(ov.get("identity")): ident = CompanyIdentity.model_validate(_dmp(ident) | {k: v for k, v in ov_id.items() if v is not None})
         _mprov(prov, ov.get("provenance"))
         if ov_f := _rows(ov.get("facts")):
@@ -504,7 +544,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         p.add_argument(f, default=None)
     for f in "--skip-enrichers --skip-charts --no-cache --prefer-docling".split(): p.add_argument(f, action="store_true")
     a = p.parse_args(argv); kw = vars(a); tk, pdfs = kw.pop("ticker"), kw.pop("pdf")
-    an = compile_company_anatomy(tk, pdfs=pdfs, **kw)
+    try:
+        an = compile_company_anatomy(tk, pdfs=pdfs, **kw)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     print(f"Compiled {an.identity.ticker} [{len(an.annual_summary)}FY,{len(an.quarterly_summary)}Q,{len(an.facts)}f,{len(an.charts)}c]")
     if not an.annual_summary and not an.quarterly_summary:
         print(f"ERROR: No annual or quarterly financial facts compiled for {an.identity.ticker}.", file=sys.stderr)

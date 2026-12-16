@@ -1,4 +1,7 @@
 {
+  "is_demo": true,
+  "overlay_kind": "demo_template",
+  "target_ticker": "DEMO",
   "data_cutoff_date": "2026-10-31",
   "asset_anatomy": {
     "as_of": "2026-09-30",
