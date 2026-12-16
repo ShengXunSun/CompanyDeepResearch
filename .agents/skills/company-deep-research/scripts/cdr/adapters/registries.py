@@ -16,7 +16,7 @@ from ..io_utils import DiskCache, HttpClient, RateLimiter, USPTO_ODP_LOCK, redac
 from ..model import FetchTier
 
 D = dict[str, Any]
-_UA = "CompanyDeepResearch/2.5"
+_UA = "CompanyDeepResearch/2.7"
 _STOP = frozenset("the a an in on at for of to with by from and or vs v into about after before is are was were be has have had will can announces launches reports releases sues settles agrees pays files cuts raises hires acquires ships updates beats misses warns how why ask show hn using guide api sdk gpu cpu driver cloud ai llm app q1 q2 q3 q4 fy revenue earnings stock shares ceo cfo sec doj ftc fda eu uk us".split())
 _PRE = _STOP | frozenset("justice department federal court judge antitrust probe case suit settlement order ruling indictment charges complaint report news blog release".split())
 _WRE, _VS = re.compile(r"[A-Za-z0-9][A-Za-z0-9&'.-]*"), re.compile(r"\s+(?:v\.?|vs\.?|versus)\s+", re.I)
@@ -245,13 +245,15 @@ def _f_edinet(sp, c, key):
     return _fin(sp, b, hits, c, noun="EDINET", empty="partial")
 
 def _f_esef(sp, c):
-    lei, b = c.get("lei"), sp.url
-    u = f"{b}?filter[entity.identifier]={quote(str(lei))}&page[size]=10" if lei else f"{b}?include=entity&page[size]=15"
-    d, e = c.jmap(f"esef:{lei or c.ticker}", u)
+    lei, b = str(c.get("lei") or "").strip(), sp.url
+    if not lei:
+        return _no(sp, "No LEI for EU ESEF", "LEI required for targeted EU ESEF lookup; pass --lei or match via GLEIF", b)
+    u = f"{b}?filter[entity.identifier]={quote(lei)}&page[size]=10"
+    d, e = c.jmap(f"esef:{lei}", u)
     if e: return _err(sp, e, u)
     inc = {str(x.get("id")): _m(x.get("attributes")) for x in _ms(d.get("included"))}
-    rows = [{"filing_id": it.get("id"), "entity_name": (en := inc.get(str(_dig(it, "relationships.entity.data.id") or ""), {})).get("name") or (c.name if lei else ""), "lei": en.get("identifier") or lei, "country": (at := _m(it.get("attributes"))).get("country"), "period_end": at.get("period_end")} for it in _ms(d.get("data"))]
-    return _fin(sp, u, rows, c, nf=None if lei else (lambda r: r.get("entity_name")), lei_getter=lambda r: r.get("lei"), noun="ESEF", lim=10, empty="partial")
+    rows = [{"filing_id": it.get("id"), "entity_name": (en := inc.get(str(_dig(it, "relationships.entity.data.id") or ""), {})).get("name") or c.name, "lei": en.get("identifier") or lei, "country": (at := _m(it.get("attributes"))).get("country"), "period_end": at.get("period_end")} for it in _ms(d.get("data"))]
+    return _fin(sp, u, rows, c, noun="ESEF", lim=10, empty="partial")
 
 def _f_github(sp, c):
     h, pf = ({"Authorization": f"Bearer {t}"} if (t := os.environ.get("GITHUB_TOKEN")) else {}), _pfn("name stars=stargazers_count lang=language")

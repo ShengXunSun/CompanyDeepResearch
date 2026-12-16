@@ -8,13 +8,14 @@ from functools import lru_cache
 import os
 from pathlib import Path
 import re
+import sys
 from typing import Any
 import warnings
 
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from ..blueprints import load_taxonomy_map
-from ..io_utils import DiskCache, HttpClient, RateLimiter, atomic_write_text, safe_float, today_iso, utc_now_iso
+from ..io_utils import DiskCache, HttpClient, RateLimiter, atomic_write_text, safe_float, today_iso, utc_now_iso, wrap_untrusted_slice
 
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SEC_SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
@@ -24,8 +25,24 @@ SEC_ARCHIVES_BASE = "https://www.sec.gov/Archives/edgar/data"
 ALLOWED_XBRL_FORMS = frozenset({"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-Q", "10-Q/A"})
 ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"})
 QUARTERLY_FORMS = frozenset({"10-Q", "10-Q/A"})
-EXCHANGE_SUFFIXES = (".US", ".NYSE", ".NASDAQ", ".N", ".O", ".OQ", ".K", ".TO", ".V")
+_US_EXCHANGE_SUFFIXES = (".US", ".NYSE", ".NASDAQ", ".N", ".O", ".OQ", ".K")
+_FOREIGN_EXCHANGE_SUFFIXES = (
+    ".HK", ".L", ".T", ".TO", ".V", ".CN", ".NE", ".AS", ".DE", ".PA", ".CO",
+    ".KS", ".KQ", ".TW", ".TWO", ".SI", ".AX", ".SW", ".SS", ".SZ", ".SA",
+    ".NS", ".BO", ".ST", ".OL", ".HE", ".MI", ".MC", ".BR", ".F", ".VI",
+    ".WA", ".JO", ".NZ", ".MX", ".SR", ".JK", ".BK", ".KL",
+)
+EXCHANGE_SUFFIXES = _US_EXCHANGE_SUFFIXES + _FOREIGN_EXCHANGE_SUFFIXES
 HFIAA_EFFECTIVE_DATE = "2026-03-18"
+_DEFAULT_SEC_UA = "CompanyDeepResearch/2.7 (unconfigured-placeholder-contact; set SEC_EDGAR_USER_AGENT)"
+_PLACEHOLDER_UA_RE = re.compile(r"(?:example\.com|example\.org|placeholder|your@)", re.I)
+
+
+def is_placeholder_sec_user_agent(ua: str | None) -> bool:
+    s = (ua or "").strip()
+    if not s:
+        return True
+    return bool(_PLACEHOLDER_UA_RE.search(s)) or "@" not in s
 
 _BLOCKS = "p div tr li h1 h2 h3 h4 h5 h6 section table hr blockquote".split()
 _STOP = frozenset("the and for that with this from are was were have has had not but you our their they its can may will shall could would should into about such any all other more than which when where while been being also these those".split())
@@ -206,7 +223,6 @@ def _html_to_clean_text(html: str) -> str:
 
 
 def _extract_best_section(text: str, start_pats: tuple[str, ...], stop_pat: str, max_chars: int) -> str | None:
-    """Pick the real filing body section instead of a Table-of-Contents entry."""
     stop_re = re.compile(stop_pat, re.I)
     matches = sorted((m for pat in start_pats for m in re.finditer(pat, text, re.I)), key=lambda m: m.start())
     cands: list[tuple[bool, int, int, str]] = []
@@ -264,17 +280,30 @@ class EdgarAdapter:
 
     def __init__(self, cache: DiskCache, http: HttpClient | None = None, user_agent: str | None = None) -> None:
         self.cache = cache
-        self.user_agent = user_agent or os.environ.get("SEC_EDGAR_USER_AGENT") or os.environ.get("SEC_USER_AGENT") or "CompanyDeepResearch/2.0 (research@example.com)"
+        self.user_agent = user_agent or os.environ.get("SEC_EDGAR_USER_AGENT") or os.environ.get("SEC_USER_AGENT") or _DEFAULT_SEC_UA
+        self.has_placeholder_ua = is_placeholder_sec_user_agent(self.user_agent)
+        self._warned_placeholder_ua = False
         self.http = http or HttpClient(self.user_agent, rate_limiter=RateLimiter(0.15))
+
+    def _warn_placeholder_ua_once(self) -> None:
+        if self.has_placeholder_ua and not self._warned_placeholder_ua:
+            self._warned_placeholder_ua = True
+            print(
+                "WARNING: SEC_EDGAR_USER_AGENT is unset or uses a placeholder contact; "
+                "set SEC_EDGAR_USER_AGENT='AppName/2.7 (real-contact@domain.tld)' for SEC EDGAR requests.",
+                file=sys.stderr,
+            )
 
     def _cached(self, key: str, url: str, *, ttl: float = 86400.0, as_text: bool = False) -> tuple[Any | None, str | None]:
         hit = self.cache.get_json(key, ttl_seconds=ttl)
         if as_text:
             if isinstance(hit, dict) and isinstance(hit.get("text"), str): return hit["text"], None
+            self._warn_placeholder_ua_once()
             data, err = self.http.get_text(url)
             if data is not None and err is None: self.cache.set_json(key, {"text": data})
             return data, err
         if hit is not None: return hit, None
+        self._warn_placeholder_ua_once()
         data, err = self.http.get_json(url)
         if data is not None and err is None: self.cache.set_json(key, data)
         return data, err
@@ -283,12 +312,11 @@ class EdgarAdapter:
         """Resolve US-listed ticker to (10-digit CIK, company title) via cached company_tickers.json."""
         norm = (ticker or "").strip().upper()
         if not norm: return None, None
-        # Never strip foreign exchange suffixes (.TO, .HK, .L, .T, etc.) into unrelated US symbols (e.g. T.TO -> AT&T).
-        if any(norm.endswith(sfx) for sfx in EXCHANGE_SUFFIXES) and not norm.endswith(".US"):
+        if any(norm.endswith(sfx) for sfx in _FOREIGN_EXCHANGE_SUFFIXES):
             return None, None
         if not isinstance((data := self._cached("sec:company_tickers", SEC_TICKERS_URL, ttl=604800.0)[0]), dict): return None, None
         by_tk = {str(r["ticker"]).strip().upper(): (cik, str(r.get("title") or "").strip()) for r in data.values() if isinstance(r, dict) and r.get("ticker") and (cik := _norm_cik(r.get("cik_str")))}
-        base = norm[:-3] if norm.endswith(".US") else norm
+        base = next((norm[: -len(sfx)] for sfx in _US_EXCHANGE_SUFFIXES if norm.endswith(sfx)), norm)
         cands = [base, base.replace(".", "-")]
         return next((by_tk[c] for c in cands if c in by_tk), (None, None))
 
@@ -339,12 +367,13 @@ class EdgarAdapter:
 
     def fetch_company_edgar(self, ticker: str, cik: str | None, slices_dir: str | Path, *, light_peer_mode: bool = False) -> dict[str, Any]:
         """Fetch SEC XBRL bitemporal facts and (unless light_peer_mode) slice filings + signals."""
+        ua_warn = "; placeholder_ua_warning=set SEC_EDGAR_USER_AGENT with real contact email" if self.has_placeholder_ua else ""
         tk, cik10, title = (ticker or "").strip().upper(), _norm_cik(cik), ""
         if not cik10:
             cik10, found = self.lookup_cik(tk)
             title = found or ""
         if not cik10:
-            return _edgar_result(coverage=[_cov("sec_edgar", "SEC EDGAR", "skipped_not_applicable", 0, f"No SEC CIK for {tk}")])
+            return _edgar_result(coverage=[_cov("sec_edgar", "SEC EDGAR", "skipped_not_applicable", 0, f"No SEC CIK for {tk}{ua_warn}")])
 
         furl = SEC_FACTS_URL.format(cik=cik10)
         fjson, ferr = self._cached(f"sec:facts:{cik10}", furl, ttl=86400.0)
@@ -354,7 +383,7 @@ class EdgarAdapter:
 
         if light_peer_mode:
             st = "fetched" if facts else ("error" if ferr else "partial")
-            return _edgar_result(cik=cik10, sec_form_family=infer_fam(obs_forms), taxonomy=tax, currency=ccy, entity={"name": (fjson or {}).get("entityName") or title}, facts=facts, provenance=prov, coverage=[_cov("sec_edgar_xbrl", "SEC XBRL (Peer)", st, len(facts), ferr or f"tax={tax}, ccy={ccy}", furl)])
+            return _edgar_result(cik=cik10, sec_form_family=infer_fam(obs_forms), taxonomy=tax, currency=ccy, entity={"name": (fjson or {}).get("entityName") or title}, facts=facts, provenance=prov, coverage=[_cov("sec_edgar_xbrl", "SEC XBRL (Peer)", st, len(facts), f"{ferr or f'tax={tax}, ccy={ccy}'}{ua_warn}", furl)])
 
         surl = SEC_SUBMISSIONS_URL.format(cik=cik10)
         sub, serr = self._cached(f"sec:sub:{cik10}", surl, ttl=43200.0)
@@ -378,18 +407,24 @@ class EdgarAdapter:
                     events_8k[c].append({"filingDate": f8.get("filingDate"), "accessionNumber": f8.get("accessionNumber")})
 
         fam, sdir, slice_files = infer_fam({f["form"] for f in annuals} | obs_forms), Path(slices_dir), {}
+        prompt_injection_flags: dict[str, list[str]] = {}
 
         def _slice_save(prefix: str, form_kind: str, filing: dict[str, Any] | None, ex_pats: tuple[str, ...] = ()) -> dict[str, str]:
             if not filing:
                 return {}
-            ex = self._find_exhibit(cik10, str(filing.get("accessionNumber") or ""), ex_pats) if ex_pats else None
+            accn = str(filing.get("accessionNumber") or "")
+            ex = self._find_exhibit(cik10, accn, ex_pats) if ex_pats else None
             if not (html := self._fetch_doc(cik10, filing, override=ex)):
                 return {}
             sections = slice_html_filing(html, form_kind)
             for k, body in sections.items():
-                p = sdir / f"{prefix}_{k}.txt"
-                atomic_write_text(p, body + "\n")
-                slice_files[f"{prefix}_{k}"] = str(p)
+                slice_key = f"{prefix}_{k}"
+                wrapped, flags = wrap_untrusted_slice(body, f"sec_edgar:{cik10}:{accn or 'unknown'}:{slice_key}")
+                if flags:
+                    prompt_injection_flags[slice_key] = flags
+                p = sdir / f"{slice_key}.txt"
+                atomic_write_text(p, wrapped + "\n")
+                slice_files[slice_key] = str(p)
             return sections
 
         prim_ann = [f for f in annuals if not f["form"].endswith("/A")] or annuals
@@ -412,6 +447,19 @@ class EdgarAdapter:
         if fam in {"20-F", "40-F"} and (n6k := [f for f in recent_6k if str(f.get("filingDate") or "") > latest_dt]):
             _slice_save("6k_interim", "6-K", n6k[0], (r"ex[-_]?99[-_.]?1", r"99[-_.]?1"))
 
-        signals = {"annual_filings": annuals[:10], "quarterly_filings": quarterlies[:12], "events_8k_by_item": dict(events_8k), "recent_6k_filings": recent_6k[:10], "sc13_filings": sc13[:15], "form4_summary": self._summarize_form4(cik10, filings, fam), "subsidiaries": self._extract_subsidiaries(cik10, latest_ann, fam), "risk_diff": risk_diff}
-        coverage = [_cov("sec_edgar_xbrl", "SEC XBRL", "fetched" if facts else ("error" if ferr else "partial"), len(facts), ferr or f"tax={tax}, ccy={ccy}", furl), _cov("sec_edgar_filings", "SEC Filings", "fetched" if filings else ("error" if serr else "partial"), len(slice_files), serr or f"form={fam}, slices={len(slice_files)}", surl)]
+        signals = {
+            "annual_filings": annuals[:10],
+            "quarterly_filings": quarterlies[:12],
+            "events_8k_by_item": dict(events_8k),
+            "recent_6k_filings": recent_6k[:10],
+            "sc13_filings": sc13[:15],
+            "form4_summary": self._summarize_form4(cik10, filings, fam),
+            "subsidiaries": self._extract_subsidiaries(cik10, latest_ann, fam),
+            "risk_diff": risk_diff,
+            "prompt_injection_flags": prompt_injection_flags,
+        }
+        coverage = [
+            _cov("sec_edgar_xbrl", "SEC XBRL", "fetched" if facts else ("error" if ferr else "partial"), len(facts), f"{ferr or f'tax={tax}, ccy={ccy}'}{ua_warn}", furl),
+            _cov("sec_edgar_filings", "SEC Filings", "fetched" if filings else ("error" if serr else "partial"), len(slice_files), f"{serr or f'form={fam}, slices={len(slice_files)}'}{ua_warn}", surl),
+        ]
         return _edgar_result(cik=cik10, sec_form_family=fam, taxonomy=tax, currency=ccy, entity=entity, facts=facts, provenance=prov, slice_files=slice_files, signals=signals, coverage=coverage)

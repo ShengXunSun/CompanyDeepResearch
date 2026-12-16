@@ -78,6 +78,7 @@ def _div(n: F, d: F) -> F: return n / d if n is not None and d is not None and d
 def _abs(v: F) -> F: return abs(v) if v is not None else None
 def _sub(a: F, b: F) -> F: return a - b if a is not None and b is not None else None
 _TRUST = {"curated_overlay": 4, "us-gaap": 3, "ifrs-full": 3, "dei": 3, "pdf_table": 2, "derived": 1, "yfinance": 0, "unknown": 0}
+_AUTH_FILING_TAXONOMIES = frozenset({"us-gaap", "ifrs-full", "dei", "pdf_table"})
 def _trust(tax: Any) -> int: return _TRUST.get(str(tax or "").strip().lower(), 1)
 def _near(pts: Sequence[tuple[date, float] | tuple[date, float, int]], t: date) -> F:
     h = [(-(p[2] if len(p) > 2 else 0), abs((p[0] - t).days), p[1]) for p in pts if abs((p[0] - t).days) <= 10]
@@ -112,25 +113,43 @@ def _flow(r: D) -> D:
     sf = _sub(r.get("cfo"), cx)
     return r | {"gross_profit": gp, "cogs": _sub(rv, gp) if gp is not None else _abs(r.get("cost_of_revenue")), "capex": cx, "ebitda": eb + da if eb is not None and da is not None else None, "gross_margin": _div(gp, rv), "ebit_margin": _div(eb, rv), "net_margin": _div(ni, rv), "statement_fcf": sf, "true_fcf_ex_sbc": _sub(sf, _abs(r.get("sbc")))}
 def dedupe_bitemporal_facts(facts: Sequence[Any]) -> tuple[list[D], list[D]]:
-    grp: dict[tuple[str, str, str], list[D]] = defaultdict(list)
+    grp: dict[tuple[str, str, str, str, str], list[D]] = defaultdict(list)
     for x in facts:
-        if f := _fact(x): grp[(f["metric"], f["period_type"], f["period_end"])].append(f)
+        if f := _fact(x):
+            grp[(f["ticker"], f["currency"], f["metric"], f["period_type"], f["period_end"])].append(f)
     out, dr, fym = [], [], defaultdict(list)
     for k in sorted(grp):
         g = sorted(grp[k], key=lambda x: (_trust(x["taxonomy"]), x["filed_at"] or "", x["taxonomy"] != "unknown"))
         b = dict(g[-1]); bt = _trust(b["taxonomy"])
-        # Track restatements/overrides across all authoritative tiers (pdf_table/XBRL/overlay) without spamming yfinance upgrades.
         auth = [x for x in g if _trust(x["taxonomy"]) >= 2] if bt >= 2 else [x for x in g if _trust(x["taxonomy"]) == bt]
         a = auth[0]; av, bv = a["value"], b["value"]
         b["as_reported_value"], b["is_restated"] = (av if a.get("as_reported_value") is None else a["as_reported_value"]), bool(b.get("is_restated", False))
         if len(auth) >= 2 and abs(bv - av) / max(abs(av), 1.0) > 0.01:
-            b["is_restated"] = True; dr.append({"drift_type": "restatement", "period": b["period_end"], "subject": b["metric"], "detail": f"{b['metric']} {b['period_type']} {av:g}->{bv:g} ({a['taxonomy']}->{b['taxonomy']})", "prov_id": b["prov_id"]})
+            b["is_restated"] = True
+            if b["taxonomy"].lower() == "curated_overlay" and a["taxonomy"].lower() in _AUTH_FILING_TAXONOMIES:
+                dr.append({
+                    "drift_type": "overlay_override",
+                    "period": b["period_end"],
+                    "subject": b["metric"],
+                    "detail": f"overlay_override: {b['metric']} {b['period_type']} {av:g}->{bv:g} ({a['taxonomy']}->{b['taxonomy']})",
+                    "prov_id": b["prov_id"],
+                })
+            else:
+                dr.append({
+                    "drift_type": "restatement",
+                    "period": b["period_end"],
+                    "subject": b["metric"],
+                    "detail": f"{b['metric']} {b['period_type']} {av:g}->{bv:g} ({a['taxonomy']}->{b['taxonomy']})",
+                    "prov_id": b["prov_id"],
+                })
         out.append(b)
-        if b["period_type"] == "FY" and b["taxonomy"].lower() not in {"", "unknown", "dei"}: fym[b["metric"]].append(b)
-    for m, its in sorted(fym.items()):
-        its.sort(key=lambda x: x["period_end"])
+        if b["period_type"] == "FY" and b["taxonomy"].lower() not in {"", "unknown", "dei"}:
+            fym[(b["ticker"], b["metric"])].append(b)
+    for (_, m), its in sorted(fym.items()):
+        its.sort(key=lambda x: (x["period_end"], x["currency"]))
         for a, b in zip(its, its[1:]):
-            if (ta := a["taxonomy"].lower()) != (tb := b["taxonomy"].lower()): dr.append({"drift_type": "taxonomy_switch", "period": b["period_end"], "subject": m, "detail": f"{m} {ta}->{tb}", "prov_id": b["prov_id"]})
+            if a["period_end"] != b["period_end"] and (ta := a["taxonomy"].lower()) != (tb := b["taxonomy"].lower()):
+                dr.append({"drift_type": "taxonomy_switch", "period": b["period_end"], "subject": m, "detail": f"{m} {ta}->{tb}", "prov_id": b["prov_id"]})
     return out, dr
 def derive_standalone_quarters(facts: Sequence[Any], taxonomy_meta: M | None = None) -> tuple[list[D], dict[str, D]]:
     norm, (add, _) = [f for x in facts if (f := _fact(x))], _tax(taxonomy_meta)
@@ -157,6 +176,18 @@ def derive_standalone_quarters(facts: Sequence[Any], taxonomy_meta: M | None = N
         for end, fy in sorted(bk["FY"]):
             if not hq(end, fy["currency"]) and (h3 := pr(ql, end, fy, False)) and (h2 := pr(ql, h3[0], h3[1], False)) and (h1 := pr(ql, h2[0], h2[1], False)): em("Q4", end, h3[0] + timedelta(days=1), fy["value"] - h1[1]["value"] - h2[1]["value"] - h3[1]["value"], fy, "Q4=FY-(Q1+Q2+Q3)", [fy, h1[1], h2[1], h3[1]])
     return norm + drv, prov
+
+def _agg_capalloc(sub_rows: Sequence[M], abso: set[str]) -> tuple[D, F, F, F, F, F, F, F]:
+    ca_m = {k: sum(vs) if (vs := [abs(r[k]) if k in abso else r[k] for r in sub_rows if r[k] is not None]) else None for k in _CA}
+    dep_m = sum(ds) if (ds := [ca_m[k] for k in _CA[1:5] if ca_m[k] is not None]) else None
+    eq_m = sum(vs) if (vs := [abs(r["equity_issuance"]) for r in sub_rows if r.get("equity_issuance") is not None]) else None
+    di_m = sum(vs) if (vs := [abs(r["debt_issuance"]) for r in sub_rows if r.get("debt_issuance") is not None]) else None
+    dr_m = sum(vs) if (vs := [abs(r["debt_repayment"]) for r in sub_rows if r.get("debt_repayment") is not None]) else None
+    nd_m = (di_m or 0.0) - (dr_m or 0.0) if (di_m is not None or dr_m is not None) else None
+    ts_m = (ca_m.get("cfo") or 0.0) + (eq_m or 0.0) + (nd_m or 0.0) if any(x is not None for x in (ca_m.get("cfo"), eq_m, nd_m)) else None
+    un_m = _sub(ts_m, dep_m)
+    return ca_m, dep_m, eq_m, di_m, dr_m, nd_m, ts_m, un_m
+
 
 def compute_annual_anatomy(facts: Sequence[Any], currency: str = "USD", max_years: int = 10) -> D:
     sub, ccy = _norm_ccy(facts, currency); _, abso = _tax()
@@ -236,16 +267,82 @@ def compute_annual_anatomy(facts: Sequence[Any], currency: str = "USD", max_year
     }
     lm = lambda ks: {f"latest_{k}": lat[k] for k in ks.split()}
     cum = lambda a, b: _div(sum(x for x, _ in ps), sum(y for _, y in ps)) if (ps := [(r[a], r[b]) for r in rows if r[a] is not None and r[b] is not None]) else None
-    ca = {k: sum(vs) if (vs := [abs(r[k]) if k in abso else r[k] for r in rows if r[k] is not None]) else None for k in _CA}
-    dep = sum(ds) if (ds := [ca[k] for k in _CA[1:5] if ca[k] is not None]) else None
-    eq_iss = sum(vs) if (vs := [abs(r["equity_issuance"]) for r in rows if r.get("equity_issuance") is not None]) else None
-    debt_iss = sum(vs) if (vs := [abs(r["debt_issuance"]) for r in rows if r.get("debt_issuance") is not None]) else None
-    debt_rep = sum(vs) if (vs := [abs(r["debt_repayment"]) for r in rows if r.get("debt_repayment") is not None]) else None
-    net_debt_fl = (debt_iss or 0.0) - (debt_rep or 0.0) if (debt_iss is not None or debt_rep is not None) else None
-    tot_src = (ca.get("cfo") or 0.0) + (eq_iss or 0.0) + (net_debt_fl or 0.0) if any(x is not None for x in (ca.get("cfo"), eq_iss, net_debt_fl)) else None
-    cash_chg = _sub(rows[0].get("cash"), rows[-1].get("cash")) if len(rows) >= 2 else None
-    unalloc = _sub(tot_src, dep)
-    return {"currency": ccy, "years_count": len(rows), "latest_fy_end": lat["fy_end"], "years": rows, "summary": lm("fy_label fy_end revenue rev_growth_yoy gross_margin ebit_margin net_margin"), "roic_tree": {"avg_roic": sum(rcs) / len(rcs) if rcs else None, "median_roic": float(median(rcs)) if rcs else None, "avg_roic_operating": sum(op_rcs) / len(op_rcs) if op_rcs else None, "median_roic_operating": float(median(op_rcs)) if op_rcs else None, "assumptions": roic_assumptions, **lm("roic roic_operating nopat invested_capital operating_invested_capital roic_intangible_adj roic_tax_rate_used roic_tax_rate_basis operating_cash dso dio dpo ccc ppe_turns")}, "qoe_cash_conversion": {**lm("statement_fcf true_fcf_ex_sbc cfo_to_ebitda fcf_to_ni"), "cumulative_cfo_to_ebitda": cum("cfo", "ebitda"), "cumulative_fcf_to_ni": cum("statement_fcf", "net_income")}, "capital_allocation": {"years_covered": len(rows), **ca, "equity_issuance": eq_iss, "debt_issuance": debt_iss, "debt_repayment": debt_rep, "net_debt_flow": net_debt_fl, "total_sources": tot_src, "total_capital_deployed": dep, "cash_change": cash_chg, "net_investments_and_cash_build": unalloc, **{f"{k.split('_')[0]}_pct": _div(ca[k] or 0, dep) for k in _CA[1:5]}}}
+    ca, dep, eq_iss, debt_iss, debt_rep, net_debt_fl, tot_src, unalloc = _agg_capalloc(rows, abso)
+    oldest_dt = dts[-1]
+    prior_cash_cands = [
+        (-tr, abs((oldest_dt - dt).days - 365), val)
+        for dt, val, tr in ser.get("cash", ())
+        if 320 <= (oldest_dt - dt).days <= 410
+    ]
+    opening_cash_prior = min(prior_cash_cands)[2] if prior_cash_cands else None
+    if opening_cash_prior is not None and rows[0].get("cash") is not None:
+        cash_chg = _sub(rows[0].get("cash"), opening_cash_prior)
+        cash_change_basis = "full_window_with_opening_cash"
+        cash_change_years = len(rows)
+        cash_recon_flows: D = {
+            "interval_years": len(rows),
+            "matched_interval_sources": tot_src,
+            "matched_interval_deployed": dep,
+            "matched_interval_unallocated": unalloc,
+        }
+    elif len(rows) >= 2:
+        cash_chg = _sub(rows[0].get("cash"), rows[-1].get("cash"))
+        cash_change_basis = "matched_interval_trimmed_flows"
+        cash_change_years = len(rows) - 1
+        _, dep_t, _, _, _, _, tot_src_t, unalloc_t = _agg_capalloc(rows[:-1], abso)
+        cash_recon_flows = {
+            "interval_years": len(rows) - 1,
+            "matched_interval_sources": tot_src_t,
+            "matched_interval_deployed": dep_t,
+            "matched_interval_unallocated": unalloc_t,
+        }
+    else:
+        cash_chg = None
+        cash_change_basis = "unavailable"
+        cash_change_years = 0
+        cash_recon_flows = {}
+    ca_lines = (*_CA, "equity_issuance", "debt_issuance", "debt_repayment")
+    coverage_counts = {k: sum(1 for r in rows if r.get(k) is not None) for k in ca_lines}
+    partial_lines = [k for k, cnt in coverage_counts.items() if 0 < cnt < len(rows)]
+    return {
+        "currency": ccy,
+        "years_count": len(rows),
+        "latest_fy_end": lat["fy_end"],
+        "years": rows,
+        "summary": lm("fy_label fy_end revenue rev_growth_yoy gross_margin ebit_margin net_margin"),
+        "roic_tree": {
+            "avg_roic": sum(rcs) / len(rcs) if rcs else None,
+            "median_roic": float(median(rcs)) if rcs else None,
+            "avg_roic_operating": sum(op_rcs) / len(op_rcs) if op_rcs else None,
+            "median_roic_operating": float(median(op_rcs)) if op_rcs else None,
+            "assumptions": roic_assumptions,
+            **lm("roic roic_operating nopat invested_capital operating_invested_capital roic_intangible_adj roic_tax_rate_used roic_tax_rate_basis operating_cash dso dio dpo ccc ppe_turns"),
+        },
+        "qoe_cash_conversion": {
+            **lm("statement_fcf true_fcf_ex_sbc cfo_to_ebitda fcf_to_ni"),
+            "cumulative_cfo_to_ebitda": cum("cfo", "ebitda"),
+            "cumulative_fcf_to_ni": cum("statement_fcf", "net_income"),
+        },
+        "capital_allocation": {
+            "years_covered": len(rows),
+            **ca,
+            "equity_issuance": eq_iss,
+            "debt_issuance": debt_iss,
+            "debt_repayment": debt_rep,
+            "net_debt_flow": net_debt_fl,
+            "total_sources": tot_src,
+            "total_capital_deployed": dep,
+            "opening_cash_prior": opening_cash_prior,
+            "cash_change": cash_chg,
+            "cash_change_basis": cash_change_basis,
+            "cash_change_years": cash_change_years,
+            "cash_reconciliation_flows": cash_recon_flows,
+            "net_investments_and_cash_build": unalloc,
+            "coverage_counts": coverage_counts,
+            "partial_lines": partial_lines,
+            **{f"{k.split('_')[0]}_pct": _div(ca[k] or 0, dep) for k in _CA[1:5]},
+        },
+    }
 
 def _bs(bs: dict[str, list[Any]], dt: date) -> dict[str, F]:
     s = {m: _near(bs.get(m, []), dt) for m in _BS}; cd, ltd, td = _abs(s["current_debt"]), _abs(s["long_term_debt"]), _abs(s["total_debt"])
@@ -882,10 +979,10 @@ def _altman_zone(score: F) -> str | None:
     if score is None:
         return None
     if score > 2.60:
-        return "Safe (>2.60)"
+        return "Band A (>2.60)"
     if score >= 1.10:
-        return "Grey (1.10-2.60)"
-    return "Distress (<1.10)"
+        return "Band B (1.10-2.60)"
+    return "Band C (<1.10)"
 
 
 def _compute_single_ratio_row(
@@ -950,15 +1047,30 @@ def _compute_single_ratio_row(
     avg_ap = _avg(ap, g(prv, "ap"))
     avg_net_ppe = _avg(net_ppe, g(prv, "net_ppe"))
 
-    # Dual ROIC: Total-Capital ROIC (incl. LT investments) and Operating ROIC (ex-LT financial investments).
     roic = g(r, "roic")
     roic_op = g(r, "roic_operating")
-    lti = _abs(g(r, "long_term_investments")) or 0.0
+    raw_lti = g(r, "long_term_investments")
+    lti = _abs(raw_lti) or 0.0
+    lti_basis = str(r.get("lt_investments_basis") or ("reported" if raw_lti is not None else "missing_treated_as_zero"))
+    roic_tax_used = g(r, "roic_tax_rate_used")
+    roic_tax_basis = str(r.get("roic_tax_rate_basis") or ("from_annual_row" if (roic is not None and roic_op is not None) else "unavailable"))
+    op_cash_assump = str(
+        r.get("operating_cash_assumption")
+        or ("2pct_revenue_est" if g(r, "operating_cash") is not None else ("from_annual_row" if (roic is not None and roic_op is not None) else "unavailable"))
+    )
     if (roic is None or roic_op is None) and ebit is not None and ta is not None and cl is not None and rev is not None and rev > 0:
-        et = _div(g(r, "tax_provision"), ebt)
-        if et is None:
-            et = fallback_tax_rate
-        nt = 0.21 if et is None else min(0.45, max(0.0, et))
+        reported_et = _div(g(r, "tax_provision"), ebt)
+        if reported_et is not None:
+            nt = min(0.45, max(0.0, reported_et))
+            roic_tax_basis = "clamped_0_45pct" if nt != reported_et else "reported_effective_tax"
+        elif fallback_tax_rate is not None:
+            nt = min(0.45, max(0.0, fallback_tax_rate))
+            roic_tax_basis = "clamped_0_45pct" if nt != fallback_tax_rate else "from_annual_row"
+        else:
+            nt = 0.21
+            roic_tax_basis = "fallback_21pct"
+        roic_tax_used = nt
+        op_cash_assump = "2pct_revenue_est"
         oc = 0.02 * rev
         ec = max(0.0, cash_sti - oc) if cash_sti is not None else 0.0
         nb = max(0.0, cl - (cur_debt or 0.0))
@@ -1097,6 +1209,10 @@ def _compute_single_ratio_row(
         "bs_as_of": bs_as_of or fy_end,
         "roic": roic,
         "roic_operating": roic_op,
+        "roic_tax_rate_used": roic_tax_used,
+        "roic_tax_rate_basis": roic_tax_basis,
+        "operating_cash_assumption": op_cash_assump,
+        "lt_investments_basis": lti_basis,
         "gross_margin": gross_margin_v,
         "rd_pct_revenue": rd_pct_rev,
         "fcf_margin": fcf_margin,
@@ -1199,14 +1315,29 @@ def compute_financial_ratios(
             out.insert(0, interim_row)
             latest_is_interim = True
 
+    lat_row = out[0] if out else {}
+    latest_roic_assumptions = (
+        {
+            "period": lat_row.get("fy_label"),
+            "is_interim": bool(lat_row.get("is_interim", False)),
+            "bs_as_of": lat_row.get("bs_as_of"),
+            "roic_tax_rate_used": lat_row.get("roic_tax_rate_used"),
+            "roic_tax_rate_basis": lat_row.get("roic_tax_rate_basis"),
+            "operating_cash_assumption": lat_row.get("operating_cash_assumption"),
+            "lt_investments_basis": lat_row.get("lt_investments_basis"),
+        }
+        if lat_row
+        else {}
+    )
     return {
         "currency": ccy,
         "years_count": len(out),
         "latest_fy_label": annual_out[0]["fy_label"] if annual_out else (out[0]["fy_label"] if out else None),
         "latest_label": out[0]["fy_label"] if out else None,
         "latest_is_interim": latest_is_interim,
-        "latest": out[0] if out else {},
+        "latest": lat_row,
         "latest_fy": annual_out[0] if annual_out else {},
+        "latest_roic_assumptions": latest_roic_assumptions,
         "years": out,
     }
 

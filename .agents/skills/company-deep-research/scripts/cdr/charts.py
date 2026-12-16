@@ -199,8 +199,6 @@ def _line(rows: list[D], ps: list[str], ser: list[str], cols: list[str], title: 
     return alt.layer(*lays, _ch(_deconflict(ends, sp * 0.088, dom[0] + sp * 0.04, dom[1] - sp * 0.04)).mark_text(align="left", dx=7, fontSize=8.4, fontWeight="bold", clip=False).encode(x=xe, y=Y("ly:Q", scale=_sc(dom)), text="l:N", color=ce)).properties(width=w, height=h, title=_tp(title, sub))
 
 
-# Charts 01 - 07 & 09
-
 def _r01(a: CA, od: Path) -> D | None:
     rows, ps, ccy = _ann(a, 8)
     if len(rows) < 2: return None
@@ -255,7 +253,6 @@ def _r02b(a: CA, od: Path) -> D | None:
     wc_rows, wc_ps = list(rows), list(ps)
     fr_lat = (a.financial_ratios or {}).get("latest") if isinstance(a.financial_ratios, Mapping) else None
     if isinstance(fr_lat, Mapping) and fr_lat.get("is_interim") and any(sf(fr_lat.get(k)) is not None for k in ("dso", "dio", "dpo", "ccc")):
-        ltm_lbl = str(fr_lat.get("fy_label") or "LTM").replace("LTM ", "LTM\n") if len(str(fr_lat.get("fy_label") or "")) > 10 else str(fr_lat.get("fy_label") or "LTM")
         ltm_lbl = str(fr_lat.get("fy_label") or "LTM").replace(" 20", " '")
         if ltm_lbl not in wc_ps:
             wc_rows.append(dict(fr_lat))
@@ -522,7 +519,7 @@ def _r07b(a: CA, od: Path) -> D | None:
             elif (v := pick_fy("capex_to_da", "capex_da_ratio")) is not None: pb_bits.append(f"FY CapEx/D&A {v:.1f}x")
             if (zv := pick("altman_z_double_prime", "altman_z2", "altman_z_prime2", "altman_zpp")) is not None:
                 zn_raw = str(lat.get("altman_zone") or lat.get("altman_z2_zone") or lat.get("altman_z_zone") or "").strip()
-                zn = zn_raw.split("(")[0].strip() if zn_raw else ("Safe" if zv > 2.6 else ("Grey" if zv >= 1.1 else "Distress"))
+                zn = zn_raw.split("(")[0].strip() if zn_raw else ("Band A" if zv > 2.6 else ("Band B" if zv >= 1.1 else "Band C"))
                 pb_bits.append(f"Altman Z'' {zv:.1f} ({zn})")
             if has_basis_break:
                 pb_bits.append("Note: LTM uses IFRS EBIT vs Core FY")
@@ -563,8 +560,6 @@ def _r09(a: CA, od: Path) -> D | None:
         panels.append(_hbar(er, eo, "B. C-Suite Tenure & Pedigree", "Tenure (Years)", cf="g", cdom=["Founder", "External / Promoted"], cols=[NAVY, TEAL], w=340 if hs else 620, h=max(245, 36 * len(ex)), bh=20, x_pad=1.28, leg=True, fs=8.0, sub=_sep(*gv.metadata_badges[:3]) if gv and gv.metadata_badges else "Leadership continuity & operational pedigree"))
     return _finish(a, od, "09_management_governance", "management_governance", "Governance, Control & Leadership", panels, sub="Control wedge vs economic alignment & C-suite institutional tenure", src=(gv.source if gv and gv.source else "") or (og.source if og and og.source else "Proxy / Annual Report"), h_gap=44, pad_r=175 if ex else 40)
 
-
-# Chart 08: Legal/VIE Ownership Graph & Operating Organization (Matplotlib)
 
 def _r08(a: CA, od: Path) -> D | None:
     og, org = a.ownership_graph, a.operating_org
@@ -615,7 +610,6 @@ def _r08(a: CA, od: Path) -> D | None:
                 col, ls, lw = _ESTY.get("direct_equity" if e.control_type == "trust" else e.control_type, (SLATE, "-", 1.2))
                 lbl = e.label.strip() or " / ".join(p for p in (f"{e.economic_pct:.1f}%E" if e.economic_pct is not None else "", f"{e.voting_pct:.1f}%V" if e.voting_pct is not None else "") if p)
                 if st_tier == tt_tier:
-                    # Same-tier horizontal/under-routed edge (e.g., PRC WFOE -> PRC VIE contractual control).
                     y_arc = sy - sh / 2 - (3.8 + 2.4 * i)
                     ax.plot([sx, sx, tx_], [sy - sh / 2 - 0.35, y_arc, y_arc], color=col, linestyle=ls, linewidth=lw, zorder=2)
                     arr(ax, tx_, y_arc, tx_, ty - th / 2 - 0.55, col, ls, lw)

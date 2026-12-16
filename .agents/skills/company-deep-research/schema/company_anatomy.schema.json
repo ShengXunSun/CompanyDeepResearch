@@ -1065,6 +1065,7 @@
           "enum": [
             "taxonomy_switch",
             "restatement",
+            "overlay_override",
             "segment_boundary",
             "kpi_redefinition",
             "ebit_basis_divergence",
@@ -1660,6 +1661,11 @@
           },
           "title": "Shared Platforms",
           "type": "array"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
         },
         "title": {
           "default": "Operating Organization",
@@ -2778,6 +2784,18 @@
       "default": {},
       "title": "Registries",
       "type": "object"
+    },
+    "retrieval_date": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Retrieval Date"
     },
     "roic_tree": {
       "additionalProperties": true,

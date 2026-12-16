@@ -29,7 +29,7 @@ SourceType = Literal[
     "registry_api", "curated_overlay", "derived",
 ]
 DriftType = Literal[
-    "taxonomy_switch", "restatement", "segment_boundary",
+    "taxonomy_switch", "restatement", "overlay_override", "segment_boundary",
     "kpi_redefinition", "ebit_basis_divergence", "ltm_outlier_notice",
 ]
 EntityType = Literal[
@@ -236,6 +236,7 @@ class OperatingDivision(CdrModel):
 
 class OperatingOrg(CdrModel):
     title: str = "Operating Organization"
+    source: str = ""
     apex_title: str = ""
     apex_leader: str = ""
     apex_scope: str = ""
@@ -513,6 +514,7 @@ class CompanyAnatomy(CdrModel):
     schema_version: Literal["2.0"] = "2.0"
     generated_at: str
     data_cutoff_date: str
+    retrieval_date: str | None = None
     identity: CompanyIdentity
     blueprint: SectorBlueprint
     yfinance_snapshot: dict[str, Any] = {}

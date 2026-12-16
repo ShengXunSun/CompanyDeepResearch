@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from .io_utils import safe_float
+from .io_utils import safe_float, sanitize_untrusted_text
 from .model import AssetComponent, CompanyAnatomy
 
 _SYM = {
@@ -221,7 +221,7 @@ def _render_financial_ratios_section(anatomy: CompanyAnatomy, div: float) -> lis
                 "EBIT/Int:interest_coverage_ebit:x,EBITDA/Int:interest_coverage_ebitda:x,"
                 "ST Debt %:short_term_debt_pct:p1,CapEx/D&A:capex_to_da:x,"
                 "CapEx % Rev:capex_pct_revenue:p1,Sloan Accrual:sloan_accrual_ratio:p,"
-                "Altman Z'':altman_z_double_prime:f2,Altman Zone:altman_zone:s"
+                "Altman Z'':altman_z_double_prime:f2,Altman Band:altman_zone:s"
             ),
             div,
         ),
@@ -539,6 +539,37 @@ def render_financial_tables_markdown(anatomy: CompanyAnatomy) -> str:
             f"### 3C. QoE & Capital Allocation ({cg('years_covered') or len(ann)}Y)\n",
             _tbl(["QoE", "Value", "Allocation", "Cumulative (% Dep)"], sc, [":---", "---:", ":---", "---:"]),
         ]
+        ca_notes: list[str] = []
+        cc_basis = cg("cash_change_basis")
+        cc_yrs = cg("cash_change_years")
+        crf = cg("cash_reconciliation_flows") if isinstance(cg("cash_reconciliation_flows"), dict) else {}
+        if cc_basis:
+            if cc_basis == "full_window_with_opening_cash":
+                ca_notes.append(
+                    f"- Cash-change alignment: `{cc_basis}` ({cc_yrs}Y; Cash Change {m(cg('cash_change'))} "
+                    f"vs prior opening cash {m(cg('opening_cash_prior'))} matches full {cg('years_covered') or len(ann)}Y window)"
+                )
+            elif cc_basis == "matched_interval_trimmed_flows":
+                ca_notes.append(
+                    f"- Cash-change alignment: `{cc_basis}` ({cc_yrs}Y; Cash Change {m(cg('cash_change'))}; "
+                    f"matched {cc_yrs}Y flows -> Sources {m(crf.get('matched_interval_sources'))}, "
+                    f"Deployed {m(crf.get('matched_interval_deployed'))}, "
+                    f"Unallocated {m(crf.get('matched_interval_unallocated'))})"
+                )
+            else:
+                ca_notes.append(f"- Cash-change alignment: `{cc_basis}` ({cc_yrs or 0}Y)")
+        cov_counts = cg("coverage_counts") if isinstance(cg("coverage_counts"), dict) else {}
+        partial_lines = [str(k) for k in (cg("partial_lines") or [])]
+        n_cov_yrs = cg("years_covered") or len(ann)
+        if partial_lines:
+            p_desc = ", ".join(f"{k} ({cov_counts.get(k, '?')}/{n_cov_yrs}Y)" for k in partial_lines)
+            ca_notes.append(f"- Partial capital-allocation line coverage (<{n_cov_yrs}Y): {p_desc}")
+        elif cov_counts:
+            reported_lines = [f"{k}={cnt}/{n_cov_yrs}Y" for k, cnt in cov_counts.items() if cnt]
+            if reported_lines:
+                ca_notes.append(f"- Line coverage counts: {', '.join(reported_lines)}")
+        if ca_notes:
+            out.append("\n".join(ca_notes) + "\n")
     else:
         out.append("_No annual rows._\n")
 
@@ -594,6 +625,33 @@ def render_financial_tables_markdown(anatomy: CompanyAnatomy) -> str:
             str(a.ltm_summary.get("as_of") or "-"),
             str(a.ltm_summary.get("provenance_formula") or "Derived trailing 12-month flows"),
         ])
+    fr_dict = a.financial_ratios if isinstance(a.financial_ratios, dict) else {}
+    lat_roic_assump = fr_dict.get("latest_roic_assumptions")
+    if not isinstance(lat_roic_assump, dict) or not lat_roic_assump:
+        lat_row = fr_dict.get("latest")
+        if isinstance(lat_row, dict) and lat_row.get("roic_tax_rate_basis"):
+            lat_roic_assump = {
+                "period": lat_row.get("fy_label"),
+                "bs_as_of": lat_row.get("bs_as_of"),
+                "roic_tax_rate_used": lat_row.get("roic_tax_rate_used"),
+                "roic_tax_rate_basis": lat_row.get("roic_tax_rate_basis"),
+                "operating_cash_assumption": lat_row.get("operating_cash_assumption"),
+                "lt_investments_basis": lat_row.get("lt_investments_basis"),
+            }
+    if isinstance(lat_roic_assump, dict) and lat_roic_assump:
+        p_lbl = str(lat_roic_assump.get("period") or "Latest")
+        bs_ref = f" (BS {lat_roic_assump['bs_as_of']})" if lat_roic_assump.get("bs_as_of") else ""
+        assump_rows.append([
+            "Latest / LTM ROIC inputs",
+            (
+                f"Tax {_fmt(lat_roic_assump.get('roic_tax_rate_used'), 'p')} "
+                f"(`{lat_roic_assump.get('roic_tax_rate_basis') or 'unknown'}`); "
+                f"OpCash `{lat_roic_assump.get('operating_cash_assumption') or 'unknown'}`; "
+                f"LT Inv `{lat_roic_assump.get('lt_investments_basis') or 'unknown'}`"
+            ),
+            f"{p_lbl}{bs_ref}",
+            "Calculated tax, 2% operating-cash, and LT-investment inputs on latest/LTM ratio row",
+        ])
     fr_pb = (a.financial_ratios or {}).get("peer_benchmarks") if isinstance(a.financial_ratios, dict) else None
     if isinstance(fr_pb, dict) and fr_pb.get("metrics"):
         fy_fb = [str(m.get("label") or m.get("metric")) for m in fr_pb["metrics"] if isinstance(m, dict) and m.get("target_is_fy_fallback")]
@@ -632,16 +690,33 @@ def render_collection_brief(anatomy: CompanyAnatomy, output_dir: Path) -> str:
     er = [c for c in cov if c.state == "error"]
     pdfs = sum(1 for c in cov if c.source_id.startswith(("pdf:", "pdf_table")))
 
+    injection_hits: list[str] = []
+
+    def _clean_ext(val: Any, ctx_label: str) -> str:
+        cleaned, flags = sanitize_untrusted_text(str(val or ""))
+        cleaned = " ".join(cleaned.splitlines()).strip()
+        if flags:
+            injection_hits.append(f"{ctx_label}: {', '.join(flags)}")
+        return cleaned
+
+    edgar_inj = (a.edgar_signals or {}).get("prompt_injection_flags") if isinstance(a.edgar_signals, dict) else None
+    if isinstance(edgar_inj, dict):
+        for sk_name, sflags in sorted(edgar_inj.items()):
+            if sflags:
+                injection_hits.append(f"sec_slice:{sk_name}: {', '.join(str(x) for x in sflags)}")
+
+    safe_company = _clean_ext(i.company_name, "identity.company_name")
+    ret_bit = f" | Retrieved `{a.retrieval_date}`" if a.retrieval_date and a.retrieval_date != a.data_cutoff_date else ""
     out = [
-        f"# Collection Brief: {i.company_name} ({i.ticker})\n\n## 1. Identity & Freshness\n",
+        f"# Collection Brief: {safe_company} ({i.ticker})\n\n## 1. Identity & Freshness\n",
         (
-            f"- {i.company_name} (`{i.ticker}`) | {i.exchange or '-'} | "
+            f"- {safe_company} (`{i.ticker}`) | {i.exchange or '-'} | "
             f"`{i.listing_region}`/`{i.home_jurisdiction}` | ADR `{i.is_adr_or_fpi}` | "
             f"CIK `{i.sec_cik or 'none'}` (`{i.sec_form_family}`) | LEI `{i.lei or 'none'}` | "
             f"CCY `{i.trade_currency}`/`{i.financial_currency}`"
         ),
         (
-            f"- Cut-Off `{a.data_cutoff_date}` | FY `{lfy}` ({len(a.annual_summary)}Y) | "
+            f"- Cut-Off `{a.data_cutoff_date}`{ret_bit} | FY `{lfy}` ({len(a.annual_summary)}Y) | "
             f"Qtr `{lq}` ({len(a.quarterly_summary)}Q) | LTM "
             + (f"`{ltm.get('ltm_method')}` ({ltm.get('as_of')})" if ltm else "none")
         ),
@@ -659,7 +734,6 @@ def render_collection_brief(anatomy: CompanyAnatomy, output_dir: Path) -> str:
         comp_ccys = sorted({p.comparison_currency or p.currency for p in a.competition.peers})
         out.append(f"- Peers (FX basis `{','.join(comp_ccys)}`): " + ", ".join(peer_tags))
 
-    # Balance-sheet asset anatomy, CFO ratios, and Zone-B capital plan summary.
     aa = a.asset_anatomy
     if aa is not None:
         div, unit = _scale([aa.total_assets, aa.gross_ppe, aa.net_ppe])
@@ -740,20 +814,35 @@ def render_collection_brief(anatomy: CompanyAnatomy, output_dir: Path) -> str:
             )
         )
     if a.registries:
-        reg_rows = [
-            [
-                sid,
-                str(s.matched_count),
-                str(s.rejected_count),
-                f"{s.min_confidence:.2f}",
-                "; ".join(f"{r.get('candidate_name', '?')} ({r.get('score', 0):.2f})" for r in s.rejected_samples[:3])
-                or "-",
+        reg_rows = []
+        for sid, s in sorted(a.registries.items()):
+            clean_summary = _clean_ext(s.summary, f"registry:{sid}.summary") or "-"
+            rej_bits = [
+                f"{_clean_ext(r.get('candidate_name', '?'), f'registry:{sid}.rejected')} ({r.get('score', 0):.2f})"
+                for r in s.rejected_samples[:3]
             ]
-            for sid, s in sorted(a.registries.items())
-        ]
+            for rec in s.records[:5]:
+                if isinstance(rec, dict):
+                    for rk, rv in rec.items():
+                        if isinstance(rv, str) and rv:
+                            _clean_ext(rv, f"registry:{sid}.{rk}")
+            reg_rows.append(
+                [
+                    sid,
+                    str(s.matched_count),
+                    str(s.rejected_count),
+                    f"{s.min_confidence:.2f}",
+                    clean_summary,
+                    "; ".join(rej_bits) or "-",
+                ]
+            )
         out += [
             "## 3. Entity-Resolution Audit\n",
-            _tbl(["Registry", "OK", "Rej", "Min", "Rejected Samples"], reg_rows, [":---", "---:", "---:", "---:", ":---"]),
+            _tbl(
+                ["Registry", "OK", "Rej", "Min", "Summary", "Rejected Samples"],
+                reg_rows,
+                [":---", "---:", "---:", "---:", ":---", ":---"],
+            ),
         ]
     out += [
         f"## 4. Coverage & Blind Spots\n\n- Tier-A ({len(ta)}): {jl(ta, lambda c: f'`{c.source_id}` ({c.state},{c.records_count})')}",
@@ -762,7 +851,10 @@ def render_collection_brief(anatomy: CompanyAnatomy, output_dir: Path) -> str:
         f"- Tier-C ({len(tc)}): {jl(tc, lambda c: f'`{c.source_id}`')}",
     ]
     if er:
-        out.append(f"- Errors ({len(er)}): {jl(er, lambda c: f'`{c.source_id}` ({c.detail[:55]})')}")
+        out.append(f"- Errors ({len(er)}): {jl(er, lambda c: f'`{c.source_id}` ({_clean_ext(c.detail[:55], c.source_id)})')}")
+    if injection_hits:
+        dedup_hits = list(dict.fromkeys(injection_hits))
+        out.append(f"- Untrusted-Text Sanitization Flags ({len(dedup_hits)}): {'; '.join(dedup_hits[:8])}")
     artifacts_tail = (
         (f", `charts/` ({len(a.charts)})" if a.charts else "")
         + (f", `evidence/slices/` ({len(a.filing_slices)})" if a.filing_slices else "")
