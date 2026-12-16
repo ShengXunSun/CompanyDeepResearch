@@ -87,10 +87,10 @@ uv run python .agents/skills/company-deep-research/scripts/render_charts.py `
 
 1. Draft `research_output/<TICKER>/ceo_company_report.md` following [references/ten-pillars-template.md](./references/ten-pillars-template.md) and [references/epistemic-guardrails.md](./references/epistemic-guardrails.md).
 2. Embed all generated figures across the seven visual families (`01`, `01b`, `02`, `02b`, `03`, `04`, `05`, `06`, `07`, `07b`, `08`, `09`, up to 12 figures total) on standalone lines surrounded by blank lines using `![Figure N: Descriptive caption (Source: Filing, Period)](charts/<filename>.png)`. Keep square brackets out of image alt text, use human-readable company names on every graph and caption (never ticker symbols), and lead Pillar 1 asset/PP&E disaggregation, Pillar 2 segment mix, and Pillar 8 CFO ratios with the latest quarterly/interim balance sheet and LTM period ahead of audited annual history.
-3. Tie latest-FY, latest-quarter, and LTM figures to `financial_anatomy_tables.md` within 2%. Ground every Pillar 3 trend diagnosis and Pillar 8 peer-ratio benchmark, multi-year ratio trajectory verdict, and Zone-C CEO/CFO watchpoint directly in Sections `5A` through `5E` of `financial_anatomy_tables.md`. Cite every quantitative paragraph containing 2 or more numeric assertions inline as `[Source, Period]` so AIS claim-level grounding passes with zero warnings.
+3. Tie latest-FY, latest-quarter, and LTM figures to `financial_anatomy_tables.md` within 2%. Ground every Pillar 3 trend diagnosis and Pillar 8 peer-ratio benchmark, multi-year ratio trajectory verdict, and Zone-C CEO/CFO watchpoint directly in Sections `5A` through `5E` of `financial_anatomy_tables.md`. Cite every quantitative paragraph containing 2 or more numeric assertions inline using compact numbered references (`[1]`, `[1, 3]`) linked to a trailing `## Sources` table (`| Ref | Source |`) at the end of the report so prose stays scannable and AIS claim-level grounding passes with zero warnings.
 4. Disclose every `skipped_no_key`, `unavailable_tier_c`, and `error` item from `coverage_manifest.json`, entity-resolution rejections from `registries`, and all accounting or restatement `drift_events` in Pillars 3 and 10.
 
-**Done when.** `ceo_company_report.md` covers the Executive Anatomy Card, Pillars 1 to 10 (including Pillar 1 asset and facility disaggregation and Pillar 8 CFO ratios and Zone-B capital plans), up to 12 figures across all seven visual families, verified quarterly and LTM tables, drift disclosures, and the complete Blind-Spot Register.
+**Done when.** `ceo_company_report.md` covers the Executive Anatomy Card, Pillars 1 to 10 (including Pillar 1 asset and facility disaggregation and Pillar 8 CFO ratios and Zone-B capital plans), up to 12 figures across all seven visual families, verified quarterly and LTM tables, drift disclosures, the complete Blind-Spot Register, and a numbered `## Sources` registry at the end.
 
 ### Step 5: Run the AIS claim-level audit and compile the PDF
 
@@ -104,8 +104,8 @@ uv run python .agents/skills/company-deep-research/scripts/audit_report.py `
 	--output research_output/<TICKER>/audit_report.json
 ```
 
-2. Resolve every `ERROR` and substantive `WARN` (`AIS_UNCITED_QUANT_PARAGRAPH`, missing charts, tie-out mismatches, or omitted blind spots), then rerun until exit code is `0`.
-3. Compile the institutional PDF with [scripts/render_pdf.py](./scripts/render_pdf.py):
+2. Resolve every `ERROR` and substantive `WARN` (`AIS_UNCITED_QUANT_PARAGRAPH`, `SOURCES_SECTION_MISSING`, `CITATION_DANGLING_NUMBER`, missing charts, tie-out mismatches, or omitted blind spots), then rerun until exit code is `0`.
+3. Compile the institutional PDF with [scripts/render_pdf.py](./scripts/render_pdf.py). Multi-section reports automatically render a dedicated Page 1 Title Page with a clickable Report Index (exact two-pass page numbers and PDF outline bookmarks) and clickable `[N]` citation links jumping directly to `## Sources`:
 
 ```powershell
 uv run python .agents/skills/company-deep-research/scripts/render_pdf.py `

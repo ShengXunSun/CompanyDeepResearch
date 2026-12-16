@@ -4,6 +4,8 @@ Use this exact heading hierarchy when drafting `ceo_company_report.md`. Every he
 
 ## Document skeleton
 
+> Note on citations: The bracketed source placeholders below (for example, `[Source, Period]`) indicate which primary evidence backs each slot. In the final `ceo_company_report.md`, always emit compact numbered inline citations (`[1]`, `[1, 3]`) linked to the trailing `## Sources` table at the end of the document so prose and tables stay clean and uncluttered.
+
 ```markdown
 # <Company Name> (<TICKER>): Founder and CEO operating anatomy
 
@@ -311,14 +313,24 @@ Align 3 to 5 historical fiscal years of management's initial disclosed targets (
 | <Manifest source_id and label> | <tier and state> | <Specific missing signal> | <Which pillar relies on partial or proxy evidence> |
 | Internal unit economics and customer contracts | Structural private limit | SKU-level gross margins, real-time cohort churn, and unredacted SLA or rebate clauses | Caps precision in Pillars 2, 3, and 4 |
 | Non-significant subsidiaries and private affiliates | Reg S-X Rule 1-02(w) (<10% test) | Standalone P&Ls of omitted subsidiaries and <10% equity-method investments | Caps legal-entity granularity in Pillars 1 and 8 |
+
+## Sources
+
+| Ref | Source |
+| :---: | :--- |
+| [1] | Primary Annual Report (`Form 10-K`, `Form 20-F`, or HKEX/UK/JP/EU Annual Report, audited FY<YYYY>) |
+| [2] | Latest Quarterly or Interim Filing (`Form 10-Q`, `Form 6-K`, or H1/Q3 Interim Results, unaudited) |
+| [3] | `company_anatomy.json` and `coverage_manifest.json` (compiled bitemporal XBRL, Yahoo Finance, FX-adjusted peer series, and Tier-A registries) |
+| [4] | Proxy Statement (`DEF 14A`), SFO Part XV / Companies House PSCs, and debt offering circulars |
+| [5] | Calendarized peer primary filings and ECB/Frankfurter IAS 21 period-average FX rates |
 ```
 
 ## PDF layout and auditor-compatibility rules
 
 Follow these exact rules so `scripts/audit_report.py` passes with zero errors and zero warnings and `scripts/render_pdf.py` produces clean pagination:
 
-1. **Cover H1 handling.** Start the file with `# <Company Name> (<TICKER>): Founder and CEO operating anatomy`. `scripts/render_pdf.py` reads `--company`, `--ticker`, `--jurisdiction`, `--archetype`, and `--as-of` into the Page 1 navy masthead and suppresses a duplicate leading H1 automatically.
-2. **AIS claim-level citation rule.** Every substantive prose paragraph or list item containing 2 or more numeric assertions (currency amounts, percentages, `bps`, or `pp`) must carry an explicit inline `[Source, Period]` citation (for example, `[Form 10-K, FY2025, Note 12]`). Plain Markdown hyperlinks `[label](https://...)` and GitHub alerts `[!IMPORTANT]` do not count toward the minimum citation threshold (10 report-wide and at least 1 per pillar) or satisfy `AIS_UNCITED_QUANT_PARAGRAPH`.
+1. **Page 1 Title Page, clickable Index, and Cover H1 handling.** Start the file with `# <Company Name> (<TICKER>): Founder and CEO operating anatomy`. For multi-section reports (`>= 2` Level-2 `##` headings), `scripts/render_pdf.py` automatically renders a dedicated **Page 1 Title Page** with the navy hero cover, metadata bar, epistemic scope notice, and a **clickable Report Index** listing every Level-2 section (`Executive Anatomy Card`, `Pillar 1` through `Pillar 10`, and `Sources`) with exact two-pass page numbers plus PDF sidebar outline bookmarks, starting the report body cleanly on Page 2 while suppressing a duplicate leading H1. Pass `--no-title-page` only if you want a compact single-flow header without a cover page.
+2. **Numbered AIS claim-level citations and `## Sources` registry.** Keep inline citations compact by labeling every source numerically (`[1]`, `[1, 3]`) and listing each full source description once in the trailing `## Sources` table (`| Ref | Source |`). Every substantive prose paragraph or list item containing 2 or more numeric assertions (currency amounts, percentages, `bps`, or `pp`) must carry an inline citation `[N]`. `scripts/audit_report.py` enforces at least 10 citations report-wide, at least 1 per pillar, and zero dangling citation numbers (`SOURCES_SECTION_MISSING` and `CITATION_DANGLING_NUMBER` fail audit). Plain Markdown links `[label](https://...)`, GitHub alerts `[!IMPORTANT]`, and structural flags like `[Basis]` do not count as citations. In the compiled PDF, every `[N]` renders as a clickable internal link jumping directly to entry `[N]` in `## Sources`; legacy verbose `[Source A; Source B]` reports without `## Sources` are also auto-converted on PDF compilation unless `--no-auto-number-citations` is passed.
 3. **Table column limit.** Keep tables to 7 or fewer columns whenever possible. `render_pdf.py` shrinks table typography to 7.2pt at 7 to 8 columns and 6.7pt at 9 or more columns. Split wide multi-year financial tables into two focused tables (Income and Margins in one table, Cash Flow and Balance Sheet in another).
 4. **Short headers and numeric alignment.** Keep column headers short (1 to 3 words) and use Markdown alignment markers (`:---` for text, `---:` for numbers, `:---:` for compact flags).
 5. **Explicit table scales and period labels.** Put the unit scale in the table header or the line immediately above the table (for example, `($ in millions)` or `($ in billions)`) and label the latest fiscal year column (`FY2025`), latest quarter, and LTM row explicitly. `scripts/audit_report.py` uses those hints to verify latest-FY Revenue, EBIT, CFO, CapEx, Statement FCF, Cash, and Total Debt plus latest-quarter Revenue and LTM Revenue against `company_anatomy.json`.

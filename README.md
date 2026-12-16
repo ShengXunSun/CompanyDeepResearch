@@ -52,8 +52,8 @@ Inputs: --ticker  --peers  [--comp-currency USD]  [--pdf <FILING.pdf>]  [--overl
 |   - company_anatomy.json (validated against Draft 2020-12 JSON Schema, zero Zone D)               |
 |   - financial_anatomy_tables.md (Sections 1-7) + collection_brief.md + coverage_manifest.json     |
 |   - Up to 12 ticker-free, company-name-only charts across 7 visual families (Altair + Matplotlib) |
-|   - scripts/audit_report.py: 10-pillar, numeric tie-outs, AIS citations, Zone-D & diagnostic DQC  |
-|   - scripts/render_pdf.py: WCAG AA+ contrast, word-boundary headers, CondPageBreak ReportLab PDF  |
+|   - scripts/audit_report.py: 10-pillar, numeric tie-outs, numbered [N] -> Sources, Zone-D & DQC   |
+|   - scripts/render_pdf.py: Page 1 Title/Index, clickable [N] citations, WCAG AA+ ReportLab PDF    |
 +---------------------------------------------------------------------------------------------------+
 ```
 
@@ -141,7 +141,7 @@ uv run python .agents/skills/company-deep-research/scripts/audit_report.py \
   --require-charts \
   --output research_output/<TICKER>/audit_report.json
 
-# Compile the institutional executive PDF
+# Compile the institutional executive PDF (automatic Page 1 Title Page + clickable Index + clickable [N] -> Sources links)
 uv run python .agents/skills/company-deep-research/scripts/render_pdf.py \
   --input research_output/<TICKER>/ceo_company_report.md \
   --output research_output/<TICKER>/ceo_company_report.pdf \
@@ -211,7 +211,7 @@ All core financial compilation, SEC EDGAR ingestion, ECB/Frankfurter IAS 21 FX t
 
 ## Running the Offline Behavioral Test Suite
 
-The test suite runs completely offline (zero network calls) and validates schema integrity, bitemporal restatements, LTM normalization, IAS 21 FX calendarization, Dual ROIC, peer ratio medians, basis-break protection, chart generation, AIS/Zone-D auditor gates, and WCAG PDF contrast:
+The 50-test suite runs completely offline (zero network calls) and validates schema integrity, bitemporal restatements, LTM normalization, IAS 21 FX calendarization, Dual ROIC, peer ratio medians, basis-break protection, chart generation, AIS/Zone-D and numbered-citation (`[N]` -> `## Sources`) auditor gates, Page 1 Title/Index accuracy, PDF bookmarks/links, and WCAG PDF contrast:
 
 ```bash
 uv run python -m unittest discover -s .agents/skills/company-deep-research/scripts/tests -v

@@ -2924,6 +2924,179 @@ class TestFxCompsAssetAnatomyAndCfoRatios(unittest.TestCase):
         zone_d_hits = [f for f in res_complete.findings if f.check_id.startswith("ZONE_D_")]
         self.assertEqual(zone_d_hits, [])
 
+    def test_numbered_citations_and_sources_section_auditor_gates(self) -> None:
+        md_clean = "\n".join(
+            [
+                "# Acme Corp (ACME): Founder and CEO operating anatomy",
+                "## Executive Anatomy Card",
+                "Scope boundary: Zone D is strictly excluded.",
+                "Revenue reached $100.0B with a 25.0% EBIT margin in FY2025 [1, 2].",
+                "## Pillar 1: Origin and legal architecture",
+                "Founded in 2010 with 12 factories and $8.5B gross PP&E [1].",
+                "## Pillar 2: Products and customers",
+                "Core software contributed 62.0% of revenue and $62.0B in sales [1, 2].",
+                "## Pillar 3: Revenue engine and cash conversion",
+                "EBIT rose 18.0% YoY to $25.0B on 25.0% operating margin [1].",
+                "## Pillar 4: Operations and supply chain",
+                "Top 5 suppliers accounted for 34.0% of purchases across 4 hubs [1].",
+                "## Pillar 5: Industry structure and moat",
+                "Gross margin of 48.0% led peers by 600 bps [1, 3].",
+                "## Pillar 6: Sector CEO operating dashboard",
+                "Active devices reached 120.0M (+14.0% YoY) with 94.0% retention [2].",
+                "## Pillar 7: R&D and IP",
+                "R&D totaled $9.2B or 9.2% of consolidated revenue [1].",
+                "## Pillar 8: Balance sheet and capital allocation",
+                "Cash was $32.0B vs $10.0B debt (0.31x Debt/EBITDA) [1, 2].",
+                "## Pillar 9: Ownership, governance, and credibility",
+                "### Retrospective Credibility Stagger Chart",
+                "FY2025 revenue target of $98.0B beat by +2.0% [1, 2].",
+                "## Pillar 10: Structural risks and Blind-Spot Register",
+                "### Blind-Spot Register: what public data cannot see",
+                "Private SKU margins and Glassdoor culture signals remain unavailable [2].",
+                "## Sources",
+                "| Ref | Source |",
+                "| :---: | :--- |",
+                "| [1] | Acme Corp FY2025 Form 10-K (audited, ended 2025-12-31) |",
+                "| [2] | Acme Corp Q2 2026 Form 10-Q and company_anatomy.json |",
+                "| [3] | Calendarized Peer Primary Filings and ECB IAS 21 FX |",
+            ]
+        )
+        res_clean = audit_report_markdown(md_clean)
+        self.assertTrue(res_clean.passed, res_clean.findings)
+        self.assertEqual(res_clean.error_count, 0)
+        self.assertEqual(res_clean.warn_count, 0, res_clean.findings)
+        self.assertEqual(res_clean.ais_summary["numbered_citations_used"], 3)
+        self.assertEqual(res_clean.ais_summary["sources_defined_count"], 3)
+        self.assertEqual(res_clean.ais_summary["dangling_citation_ids"], [])
+        self.assertEqual(res_clean.ais_summary["pillars_with_citations"], 10)
+        self.assertEqual(res_clean.ais_summary["uncited_quant_paragraphs"], 0)
+
+        # Missing ## Sources triggers SOURCES_SECTION_MISSING ERROR.
+        md_no_sources = md_clean.split("## Sources")[0]
+        res_no_src = audit_report_markdown(md_no_sources)
+        self.assertFalse(res_no_src.passed)
+        self.assertIn("SOURCES_SECTION_MISSING", {f.check_id for f in res_no_src.findings})
+
+        # Dangling [99] triggers CITATION_DANGLING_NUMBER ERROR; [Basis] is not a citation.
+        md_dangling = md_clean.replace("[1, 3].", "[1, 99].") + "\n"
+        res_dangling = audit_report_markdown(md_dangling)
+        self.assertFalse(res_dangling.passed)
+        self.assertIn("CITATION_DANGLING_NUMBER", {f.check_id for f in res_dangling.findings})
+        self.assertEqual(res_dangling.ais_summary["dangling_citation_ids"], [99])
+
+        # Long legacy verbose leftover alongside numbered citations emits WARN; [Basis] alone does not satisfy quant citation.
+        md_mixed = md_clean.replace(
+            "R&D totaled $9.2B or 9.2% of consolidated revenue [1].",
+            "R&D totaled $9.2B or 9.2% of consolidated revenue [Acme Corp FY2025 Annual Report; SEC XBRL CompanyFacts; Item 8].\n\nCapEx hit $4.5B or 4.5% of revenue [Basis].",
+        )
+        res_mixed = audit_report_markdown(md_mixed)
+        cids_mixed = {f.check_id for f in res_mixed.findings}
+        self.assertIn("CITATION_VERBOSE_LEFTOVER", cids_mixed)
+        self.assertIn("AIS_UNCITED_QUANT_PARAGRAPH", cids_mixed)
+
+    def test_convert_verbose_citations_to_numbered_preserves_code_links_images_and_is_idempotent(self) -> None:
+        from cdr.pdf_compiler import convert_verbose_citations_to_numbered
+
+        raw_md = "\n".join(
+            [
+                "# Sample Corp (SMP)",
+                "## Executive Anatomy Card",
+                "> [!IMPORTANT]",
+                "> Zone D is strictly excluded.",
+                "Revenue reached $50B (`[Basis]`) [FY2025 Annual Report; Q2 2026 Interim Report].",
+                "See [SEC Filing](https://www.sec.gov) for details [FY2025 Annual Report].",
+                "![Figure 1: Revenue trend (Source: FY2025 Annual Report)](charts/01.png)",
+                "```text",
+                "Do not rewrite [Code Block Bracket] inside fences.",
+                "```",
+            ]
+        )
+        converted = convert_verbose_citations_to_numbered(raw_md)
+        self.assertIn("Revenue reached $50B (`[Basis]`) [1, 2].", converted)
+        self.assertIn("See [SEC Filing](https://www.sec.gov) for details [1].", converted)
+        self.assertIn("> [!IMPORTANT]", converted)
+        self.assertIn("![Figure 1: Revenue trend (Source: FY2025 Annual Report)](charts/01.png)", converted)
+        self.assertIn("Do not rewrite [Code Block Bracket] inside fences.", converted)
+        self.assertIn("## Sources", converted)
+        self.assertIn("| [1] | FY2025 Annual Report |", converted)
+        self.assertIn("| [2] | Q2 2026 Interim Report |", converted)
+        # Idempotent once ## Sources exists.
+        self.assertEqual(convert_verbose_citations_to_numbered(converted), converted)
+
+    def test_pdf_title_page_exact_index_pages_outlines_and_clickable_numbered_citations(self) -> None:
+        import pdfplumber
+        from cdr.pdf_compiler import markdown_to_pdf_bytes
+
+        filler = (
+            "Acme Industrial Holdings maintains audited multi-region manufacturing capacity, "
+            "disciplined working-capital velocity, and transparent primary-filing lineage [1, 2]. "
+        ) * 14
+        md = "\n\n".join(
+            [
+                "# Acme Industrial Holdings (ACME): Founder and CEO operating anatomy",
+                "## Executive Anatomy Card",
+                f"Core revenue reached $100.0B with 24.0% EBIT margin [1].\n\n{filler}",
+                "## Pillar 1: Origin and physical footprint",
+                f"Net PP&E expanded to $18.4B across 6 plants [1, 2].\n\n{filler}\n\n{filler}",
+                "## Pillar 2: Products and pricing",
+                f"Recurring services contributed 38.0% of gross profit [2].\n\n{filler}\n\n{filler}",
+                "## Sources",
+                "| Ref | Source |\n| :---: | :--- |\n"
+                "| [1] | Acme Industrial Holdings FY2025 Annual Report (audited, ended 2025-12-31) |\n"
+                "| [2] | Acme Industrial Holdings Q2 2026 Interim Report (unaudited, ended 2026-06-30) |",
+            ]
+        )
+        pdf_bytes, pages = markdown_to_pdf_bytes(
+            md,
+            company_name="Acme Industrial Holdings",
+            ticker="ACME",
+            jurisdiction="US",
+            archetype="Industrial Manufacturing",
+            as_of_date="2026-06-30",
+        )
+        self.assertGreaterEqual(pages, 4)
+        self.assertIn(b"/Type /Outlines", pdf_bytes)
+        self.assertGreaterEqual(pdf_bytes.count(b"/Subtype /Link"), 6)
+
+        # Verify internal /Dest links point to real distinct non-Page-1 page object numbers.
+        dest_obj_nums = set(re.findall(rb"/Dest\s*\[\s*(\d+)\s+0\s+R", pdf_bytes))
+        self.assertGreaterEqual(len(dest_obj_nums), 3, f"Expected >=3 distinct target pages in /Dest, got {dest_obj_nums}")
+
+        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+            self.assertEqual(len(pdf.pages), pages)
+            page_texts = [p.extract_text() or "" for p in pdf.pages]
+
+        # Page 1 is a dedicated Title Page + Report Index (body begins on Page 2).
+        p1 = page_texts[0]
+        self.assertIn("Acme Industrial Holdings (ACME)", p1)
+        self.assertIn("REPORT INDEX", p1)
+        self.assertNotIn("Core revenue reached $100.0B", p1)
+        self.assertIn("Core revenue reached $100.0B", page_texts[1])
+
+        # Every page number printed in the Page 1 Report Index matches the actual page where that section lands.
+        for label in (
+            "Executive Anatomy Card",
+            "Pillar 1: Origin and physical footprint",
+            "Pillar 2: Products and pricing",
+            "Sources",
+        ):
+            m = re.search(rf"{re.escape(label)}\s+(\d+)", p1)
+            self.assertIsNotNone(m, f"Missing index entry for '{label}' on Page 1:\n{p1}")
+            assert m is not None
+            indexed_page = int(m.group(1))
+            self.assertGreaterEqual(indexed_page, 2)
+            self.assertLessEqual(indexed_page, pages)
+            self.assertIn(label, page_texts[indexed_page - 1], f"'{label}' indexed on p.{indexed_page} not found there")
+
+        # Disabling title page renders Executive Anatomy Card directly on Page 1.
+        no_cover_bytes, _ = markdown_to_pdf_bytes(
+            md, company_name="Acme Industrial Holdings", ticker="ACME", include_title_page=False
+        )
+        with pdfplumber.open(io.BytesIO(no_cover_bytes)) as pdf:
+            no_cover_p1 = pdf.pages[0].extract_text() or ""
+        self.assertNotIn("REPORT INDEX", no_cover_p1)
+        self.assertIn("Core revenue reached $100.0B", no_cover_p1)
+
 
 if __name__ == "__main__":
     unittest.main()

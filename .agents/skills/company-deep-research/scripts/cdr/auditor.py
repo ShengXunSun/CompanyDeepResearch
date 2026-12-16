@@ -44,10 +44,16 @@ class _Doc:
     pillars: dict[int, tuple[str, int, int, str]]
     images: list[tuple[str, str, int, str]]
     anatomy: Row
+    sources_span: tuple[int, int] | None = None
+
+    def in_sources(self, ln: int) -> bool:
+        return self.sources_span is not None and self.sources_span[0] <= ln <= self.sources_span[1]
 
     def sec(self, ln: int | None, default: str = "Report") -> str:
         if ln is None:
             return default
+        if self.in_sources(ln):
+            return "Sources"
         return next((f"Pillar {n}" for n, (_, s, e, _) in self.pillars.items() if s <= ln <= e), next((t[:60] for _, t, h in reversed(self.headings) if h <= ln), default))
 
 
@@ -111,7 +117,15 @@ ZONE_D_BODY_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ("ZONE_D_FORWARD_FY_ESTIMATE", "Forbidden FY/CY estimate", _ci(r"\b(?:FY|CY)\s?20\d\dE\b")),
 )
 
-_CIT_RE = _ci(r"(?<!\!)\[(?!\!)[^\]\n]{4,120}\](?!\s*(?:\((?:https?://|file://|#)|:\s*(?:https?://|file://|#)))")
+_INLINE_CODE_STRIP_RE = _re(r"`[^`\n]+`")
+_SOURCES_HDR_RE = _ci(r"^(?:sources|references|source\s+registry|bibliography|works\s+cited)\b")
+_SOURCE_TABLE_DEF_RE = _re(r"^\|\s*\[?(\d+)\]?\.?\s*\|")
+_SOURCE_LINE_DEF_RE = _re(r"^(?:[-*+]\s+)?(?:\[(\d+)\]|(\d+)\.)\s+\S")
+_NUM_CIT_RE = _re(r"(?<!\!)\[(\d+(?:\s*[-,]\s*\d+)*)\](?!\s*(?:\((?:https?://|file://|#)|:\s*(?:https?://|file://|#)))")
+_VERBOSE_CIT_RE = _ci(
+    r"(?<!\!)\[(?!\!)(?!\d+(?:\s*[-,]\s*\d+)*\])(?!(?:basis|ok|n/a|na|tbd|unaudited|audited)\])[^\]\n]{4,120}\](?!\s*(?:\((?:https?://|file://|#)|:\s*(?:https?://|file://|#)))"
+)
+_CIT_RE = _ci(rf"(?:{_NUM_CIT_RE.pattern}|{_VERBOSE_CIT_RE.pattern})")
 _FX = "USD|EUR|GBP|JPY|HKD|CAD|CHF|CNY|RMB"
 _SUF = r"(?:(?:tr|b|m)illions?|thousands?|tn|bn|mn|mm|[TBMK])"
 _CCY = rf"(?:(?:US|HK|CA|AU|SG|NZ|C|A)?[\$€£¥]|(?:{_FX})\s+)"
@@ -362,29 +376,139 @@ def _check_numeric_tieouts(doc: _Doc, periods):
     return fs, ties, av, ac, lqv, ltv
 
 
+def _expand_num_cit_tokens(raw: str) -> list[int]:
+    out: list[int] = []
+    for tok in (t.strip() for t in raw.split(",") if t.strip()):
+        if "-" in tok:
+            parts = [p.strip() for p in tok.split("-", 1)]
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                a, b = int(parts[0]), int(parts[1])
+                if 0 < a <= b and (b - a) <= 50:
+                    out.extend(range(a, b + 1))
+                else:
+                    out.extend([a, b])
+                continue
+        if tok.isdigit():
+            out.append(int(tok))
+    return out
+
+
+def _check_sources_and_citations(doc: _Doc) -> tuple[list[AuditFinding], dict[str, Any]]:
+    """Validate numbered inline citations ([1], [1, 3]) against the trailing ## Sources registry."""
+    fs: list[AuditFinding] = []
+    defined: set[int] = set()
+    if doc.sources_span is not None:
+        s_start, s_end = doc.sources_span
+        for ln, line in doc.body:
+            if not (s_start < ln <= s_end):
+                continue
+            st = line.strip()
+            if not st or _re(r"^[\|\s:\-]+$").match(st):
+                continue
+            if tm := _SOURCE_TABLE_DEF_RE.match(st):
+                defined.add(int(tm.group(1)))
+            elif lm := _SOURCE_LINE_DEF_RE.match(st):
+                defined.add(int(lm.group(1) or lm.group(2)))
+
+    referenced_first_line: dict[int, tuple[int, str]] = {}
+    verbose_leftovers: list[tuple[int, str, str]] = []
+    for ln, line in doc.body:
+        if doc.in_sources(ln) or _HDR_RE.match(line) or _IMG_RE.match(line.strip()):
+            continue
+        cleaned = _INLINE_CODE_STRIP_RE.sub(" ", line)
+        for m in _NUM_CIT_RE.finditer(cleaned):
+            for cid in _expand_num_cit_tokens(m.group(1)):
+                if cid not in referenced_first_line:
+                    referenced_first_line[cid] = (ln, line.strip()[:180])
+        for m in _VERBOSE_CIT_RE.finditer(cleaned):
+            if len(m.group(0)) > 45:
+                verbose_leftovers.append((ln, m.group(0), line.strip()[:180]))
+
+    dangling: list[int] = []
+    if referenced_first_line:
+        if doc.sources_span is None:
+            first_ln, first_ev = min(referenced_first_line.values(), key=lambda x: x[0])
+            fs.append(_issue(
+                "ERROR",
+                "SOURCES_SECTION_MISSING",
+                "Sources",
+                f"Report uses {len(referenced_first_line)} numbered inline citation(s) without a trailing '## Sources' section.",
+                first_ln,
+                first_ev,
+            ))
+        else:
+            if not defined:
+                fs.append(_issue(
+                    "ERROR",
+                    "SOURCES_SECTION_EMPTY",
+                    "Sources",
+                    "'## Sources' section contains no numbered source entries ([1], [2], ...).",
+                    doc.sources_span[0],
+                ))
+            for cid in sorted(referenced_first_line):
+                if cid not in defined:
+                    dangling.append(cid)
+                    ln, ev = referenced_first_line[cid]
+                    fs.append(_issue(
+                        "ERROR",
+                        "CITATION_DANGLING_NUMBER",
+                        doc.sec(ln),
+                        f"Inline citation [{cid}] has no matching entry in '## Sources'.",
+                        ln,
+                        ev,
+                    ))
+            if len(referenced_first_line) >= 3 and verbose_leftovers:
+                for ln, raw_cit, ev in verbose_leftovers[:3]:
+                    fs.append(_issue(
+                        "WARN",
+                        "CITATION_VERBOSE_LEFTOVER",
+                        doc.sec(ln),
+                        f"Long legacy verbose citation {raw_cit[:60]} remains in a numbered-citation report; convert to [N].",
+                        ln,
+                        ev,
+                    ))
+    elif doc.sources_span is not None and not defined:
+        fs.append(_issue(
+            "WARN",
+            "SOURCES_SECTION_EMPTY",
+            "Sources",
+            "'## Sources' section contains no numbered source entries ([1], [2], ...).",
+            doc.sources_span[0],
+        ))
+
+    return fs, {
+        "numbered_citations_used": len(referenced_first_line),
+        "sources_defined_count": len(defined),
+        "dangling_citation_ids": dangling,
+    }
+
+
 def _check_ais_attribution(doc: _Doc, periods):
-    fs, tot, mp = [], sum(len(_CIT_RE.findall(t)) for _, t in doc.body), 0
+    non_src_body = [(ln, t) for ln, t in doc.body if not doc.in_sources(ln)]
+    fs, tot, mp = [], sum(len(_CIT_RE.findall(_INLINE_CODE_STRIP_RE.sub(" ", t))) for _, t in non_src_body), 0
     if tot < 10:
         fs.append(_issue("ERROR", "CITATION_INSUFFICIENT_TOTAL", "Report", f"Only {tot} citations (min: 10)."))
     for n, (title, st, en, _) in sorted(doc.pillars.items()):
-        if not any(_CIT_RE.search(t) for ln, t in doc.body if st <= ln <= en):
+        if not any(_CIT_RE.search(_INLINE_CODE_STRIP_RE.sub(" ", t)) for ln, t in non_src_body if st <= ln <= en):
             mp += 1
             fs.append(_issue("WARN", f"CITATION_MISSING_PILLAR_{n}", f"Pillar {n}", f"Pillar {n} has 0 citations.", st, title[:180]))
     buf, sln, prev, qc, qu = [], None, -10, 0, 0
-    for ln, line in [*doc.body, (-1, "")]:
+    for ln, line in [*non_src_body, (-1, "")]:
         s = line.strip()
         brk = not s or ln != prev + 1 or _HDR_RE.match(line) or _HR_RE.match(line) or s.startswith(("|", ">")) or _IMG_RE.match(s)
         if brk or _LIST_RE.match(s):
             if buf and sln and len(p := " ".join(buf)) >= 35 and not _SCOPE_DISC_RE.search(p) and len(_QUANT_RE.findall(_CIT_RE.sub(" ", p))) >= 2:
-                if _CIT_RE.search(p):
+                if _CIT_RE.search(_INLINE_CODE_STRIP_RE.sub(" ", p)):
                     qc += 1
                 else:
                     qu += 1
-                    fs.append(_issue("WARN", "AIS_UNCITED_QUANT_PARAGRAPH", doc.sec(sln), "Paragraph has >=2 quantitative claims without [Source].", sln, p[:180]))
+                    fs.append(_issue("WARN", "AIS_UNCITED_QUANT_PARAGRAPH", doc.sec(sln), "Paragraph has >=2 quantitative claims without inline citation ([N] or [Source]).", sln, p[:180]))
             buf, sln = ([s], ln) if (not brk and _LIST_RE.match(s)) else ([], None)
         else:
             sln, buf = (ln if sln is None else sln), buf + [s]
         prev = ln
+    src_fs, src_meta = _check_sources_and_citations(doc)
+    fs.extend(src_fs)
     t_fs, ties, av, ac, lqv, ltv = _check_numeric_tieouts(doc, periods)
     fs.extend(t_fs)
     prov = doc.anatomy.get("provenance")
@@ -392,6 +516,7 @@ def _check_ais_attribution(doc: _Doc, periods):
         "total_citations": tot, "pillars_with_citations": len(doc.pillars) - mp, "quant_paragraphs_total": qc + qu,
         "quant_paragraphs_cited": qc, "uncited_quant_paragraphs": qu, "annual_facts_verified": av, "annual_facts_checked": ac,
         "latest_quarter_verified": lqv, "ltm_verified": ltv, "provenance_links_available": len(prov) if isinstance(prov, Mapping) else 0,
+        **src_meta,
     }
 
 
@@ -546,9 +671,25 @@ def audit_report_markdown(
     for lvl, t, ln in hdrs:
         if (m := (_PKW_RE.search(t) if lvl <= 3 else None) or (_PNUM_RE.match(t) if lvl == 2 else None)) and 1 <= (n := int(m.group(1))) <= 10 and n not in found:
             found[n] = (lvl, t, ln)
+    sources_span: tuple[int, int] | None = None
+    for hi, (lvl, t, ln) in enumerate(hdrs):
+        if lvl == 2 and _SOURCES_HDR_RE.match(t.strip()):
+            next_h2 = next((nl - 1 for nlvl, _, nl in hdrs[hi + 1 :] if nlvl <= 2), len(lines))
+            sources_span = (ln, next_h2)
+            break
     op = sorted(found.items(), key=lambda x: x[1][2])
-    pillars = {n: (t, st, (en := op[i + 1][1][2] - 1 if i + 1 < len(op) else len(lines)), "\n".join(lines[st - 1 : en])) for i, (n, (_, t, st)) in enumerate(op)}
-    doc = _Doc(lines, body, hdrs, pillars, [(m.group("alt").strip(), m.group("path").strip(), ln, t.strip()[:180]) for ln, t in body for m in _IMG_RE.finditer(t)], _dump(anatomy))
+    pillars = {}
+    for i, (n, (_, t, st)) in enumerate(op):
+        en = op[i + 1][1][2] - 1 if i + 1 < len(op) else len(lines)
+        if sources_span is not None and st < sources_span[0] <= en:
+            en = sources_span[0] - 1
+        pillars[n] = (t, st, en, "\n".join(lines[st - 1 : en]))
+    doc = _Doc(
+        lines, body, hdrs, pillars,
+        [(m.group("alt").strip(), m.group("path").strip(), ln, t.strip()[:180]) for ln, t in body for m in _IMG_RE.finditer(t)],
+        _dump(anatomy),
+        sources_span=sources_span,
+    )
     periods = _latest_periods(doc.anatomy)
     _, fyp, lq = periods
     st_f, checked = _check_structure(doc)

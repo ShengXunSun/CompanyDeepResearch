@@ -37,6 +37,14 @@ def main(argv: list[str] | None = None) -> int:
         "--allow-missing-images", action="store_true", default=False,
         help="Render an amber warning callout instead of failing when an embedded chart image is missing.",
     )
+    parser.add_argument(
+        "--no-title-page", action="store_true", default=False,
+        help="Disable the automatic Page 1 Title Page + clickable Index.",
+    )
+    parser.add_argument(
+        "--no-auto-number-citations", action="store_true", default=False,
+        help="Keep verbose inline [Source] brackets as-is instead of auto-converting to numbered [1] citations + Sources.",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -51,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
             as_of_date=args.as_of_date,
             base_dir=args.base_dir,
             allow_missing_images=args.allow_missing_images,
+            include_title_page=False if args.no_title_page else None,
+            auto_number_citations=not args.no_auto_number_citations,
         )
     except Exception as exc:
         print(f"Error rendering PDF: {exc}", file=sys.stderr)

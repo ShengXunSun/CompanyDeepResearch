@@ -24,7 +24,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdf_canvas
 from reportlab.platypus import (
     CondPageBreak, Flowable, HRFlowable, Image as RLImage, KeepTogether,
-    Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
 PAGE_WIDTH, PAGE_HEIGHT = letter
@@ -37,7 +37,7 @@ CHARCOAL, SLATE = colors.HexColor("#1E293B"), colors.HexColor("#475569")
 LIGHT_TINT, TABLE_STRIPE, BORDER_GRAY = colors.HexColor("#F1F5F9"), colors.HexColor("#F8FAFC"), colors.HexColor("#CBD5E1")
 AMBER_BG, AMBER_BORDER, AMBER_TEXT, WHITE = colors.HexColor("#FEF3C7"), colors.HexColor("#D97706"), colors.HexColor("#92400E"), colors.white
 
-EPISTEMIC_BADGE_TEXT = "PURE COMPANY ANATOMY — HISTORICAL FACTS, DISCLOSED COMMITMENTS & STRUCTURAL MECHANICS ONLY"
+EPISTEMIC_BADGE_TEXT = "PURE COMPANY ANATOMY: HISTORICAL FACTS, DISCLOSED COMMITMENTS & STRUCTURAL MECHANICS ONLY"
 FOOTER_DISCLAIMER_TEXT = "Historical & Structural Operating Anatomy Only | Zero Forecasts or Investment Advice"
 
 _UNICODE_REPLACEMENTS: tuple[tuple[str, str], ...] = (
@@ -109,6 +109,18 @@ MarkdownBlock = HeadingBlock | ParagraphBlock | TableBlock | BlockquoteBlock | L
 
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _MD_LINK_RE = re.compile(r"\[([^\[\]\n]+?)\]\(([^()\s]+?)\)")
+_NUM_CIT_RE = re.compile(r"(?<!\!)\[(\d+(?:\s*[-,]\s*\d+)*)\](?!\s*(?:\((?:https?://|file://|#)|:\s*(?:https?://|file://|#)))")
+_VERBOSE_CIT_RE = re.compile(
+    r"(?<!\!)\[(?!\!)([^\]\n]{4,160})\](?!\s*(?:\((?:https?://|file://|#)|:\s*(?:https?://|file://|#)))"
+)
+_NON_CIT_TAGS = frozenset({
+    "basis", "ok", "x", "n/a", "na", "tbd", "fy", "ltm", "ttm", "ytd",
+    "q1", "q2", "q3", "q4", "h1", "h2", "unaudited", "audited",
+})
+_SOURCES_HEADING_RE = re.compile(r"^(?:sources|references|source\s+registry|bibliography|works\s+cited)\b", re.I)
+_SOURCE_REF_CELL_RE = re.compile(r"^\s*\[?(\d+)\]?\.?\s*$")
+_SOURCE_ITEM_PREFIX_RE = re.compile(r"^\s*(?:\[(\d+)\]|(\d+)\.)\s+")
+_PILLAR_PREFIX_RE = re.compile(r"^(Pillar\s+\d+)\s*[:.\-]\s*(.+)$", re.I)
 _EMPH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*"), r"<b><i>\1</i></b>"),
     (re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*"), r"<b>\1</b>"),
@@ -138,6 +150,99 @@ def sanitize_text_for_pdf(text: str) -> str:
     return "".join(ch if (ch in "\n\t" or ord(ch) >= 32) else " " for ch in out)
 
 
+def convert_verbose_citations_to_numbered(markdown_text: str) -> str:
+    """Convert verbose inline [Source A; Source B] citations to [1, 2] and append a ## Sources table.
+
+    Returns the input unchanged when a ## Sources / ## References heading already exists or no
+    verbose inline citations are detected. Preserves fenced code blocks, inline code spans,
+    Markdown links, standalone image lines, GitHub alerts, and short structural tags like [Basis].
+    """
+    lines = markdown_text.splitlines()
+    in_fence, fence_ch = False, ""
+    for ln in lines:
+        if fm := _FENCE_RE.match(ln):
+            ch = fm.group(1)[0]
+            in_fence, fence_ch = (True, ch) if not in_fence else ((False, "") if ch == fence_ch else (True, fence_ch))
+            continue
+        if not in_fence and (hm := _HEADING_RE.match(ln)) and len(hm.group(1)) == 2 and _SOURCES_HEADING_RE.match(hm.group(2).strip()):
+            return markdown_text
+
+    sources: list[str] = []
+    source_idx: dict[str, int] = {}
+
+    def _register(label: str) -> int:
+        clean = re.sub(r"\s+", " ", label).strip()
+        key = clean.lower()
+        if key not in source_idx:
+            sources.append(clean)
+            source_idx[key] = len(sources)
+        return source_idx[key]
+
+    out_lines: list[str] = []
+    in_fence, fence_ch = False, ""
+    converted = False
+    for ln in lines:
+        if fm := _FENCE_RE.match(ln):
+            ch = fm.group(1)[0]
+            in_fence, fence_ch = (True, ch) if not in_fence else ((False, "") if ch == fence_ch else (True, fence_ch))
+            out_lines.append(ln)
+            continue
+        if in_fence or _IMAGE_RE.match(ln.strip()) or _HEADING_RE.match(ln):
+            out_lines.append(ln)
+            continue
+
+        code_stash: list[str] = []
+
+        def _hide_code(m: re.Match[str]) -> str:
+            code_stash.append(m.group(0))
+            return f"\x00CODE{len(code_stash) - 1}\x00"
+
+        link_stash: list[str] = []
+
+        def _hide_link(m: re.Match[str]) -> str:
+            link_stash.append(m.group(0))
+            return f"\x00LINK{len(link_stash) - 1}\x00"
+
+        masked = _MD_LINK_RE.sub(_hide_link, _INLINE_CODE_RE.sub(_hide_code, ln))
+
+        def _repl_cit(m: re.Match[str]) -> str:
+            nonlocal converted
+            raw = m.group(1).strip()
+            if not raw or raw.lower() in _NON_CIT_TAGS or re.fullmatch(r"\d+(?:\s*[-,]\s*\d+)*", raw):
+                return m.group(0)
+            parts = [p.strip() for p in raw.split(";") if p.strip()]
+            if not parts or all(p.lower() in _NON_CIT_TAGS for p in parts):
+                return m.group(0)
+            ids = sorted({_register(p) for p in parts})
+            converted = True
+            return "[" + ", ".join(str(i) for i in ids) + "]"
+
+        replaced = _VERBOSE_CIT_RE.sub(_repl_cit, masked)
+        for idx, val in enumerate(link_stash):
+            replaced = replaced.replace(f"\x00LINK{idx}\x00", val)
+        for idx, val in enumerate(code_stash):
+            replaced = replaced.replace(f"\x00CODE{idx}\x00", val)
+        out_lines.append(replaced)
+
+    if not converted or not sources:
+        return markdown_text
+
+    body = "\n".join(out_lines).rstrip()
+    escaped_pipe = r"\|"
+    table_lines = [
+        "",
+        "---",
+        "",
+        "## Sources",
+        "",
+        "| Ref | Source |",
+        "| :---: | :--- |",
+        *(f"| [{i}] | {src.replace('|', escaped_pipe)} |" for i, src in enumerate(sources, start=1)),
+        "",
+    ]
+    return body + "\n" + "\n".join(table_lines)
+
+
 def _apply_emphasis(text: str) -> str:
     for pat, repl in _EMPH_RULES:
         text = pat.sub(repl, text)
@@ -150,11 +255,14 @@ def format_inline_md(
     code_font_size: float = 8.5,
     on_dark: bool = False,
     on_amber: bool = False,
+    active_source_ids: set[int] | None = None,
+    link_citations: bool = True,
 ) -> str:
     """Convert inline Markdown to ReportLab XML safely with guaranteed foreground/background contrast."""
     escaped = xml_escape(sanitize_text_for_pdf(text))
     codes: list[str] = []
     links: list[str] = []
+    cits: list[str] = []
     # Explicit high-contrast (WCAG >= 6.9:1) text/background pairs prevent white-on-light text in dark headers.
     if on_dark:
         code_fg, code_bg, link_fg = "#FFFFFF", "#1E3A5F", "#5EEAD4"
@@ -182,7 +290,48 @@ def format_inline_md(
         links.append(f'<a href="{url.replace(chr(34), "&quot;")}" color="{link_fg}"><u>{_apply_emphasis(m.group(1))}</u></a>')
         return f"\x00L{len(links) - 1}\x00"
 
-    w = _apply_emphasis(_MD_LINK_RE.sub(_stash_link, _INLINE_CODE_RE.sub(_stash_code, escaped)))
+    def _stash_cit(m: re.Match[str]) -> str:
+        assert active_source_ids is not None
+        tokens = [tok.strip() for tok in m.group(1).split(",") if tok.strip()]
+        rendered_parts: list[str] = []
+        matched_any = False
+        for tok in tokens:
+            if "-" in tok:
+                bounds = [b.strip() for b in tok.split("-", 1)]
+                if len(bounds) == 2 and bounds[0].isdigit() and bounds[1].isdigit():
+                    a, b = int(bounds[0]), int(bounds[1])
+                    if a in active_source_ids:
+                        matched_any = True
+                        pa = f'<link href="#src_{a}" color="{link_fg}">{a}</link>'
+                    else:
+                        pa = str(a)
+                    if b in active_source_ids:
+                        matched_any = True
+                        pb = f'<link href="#src_{b}" color="{link_fg}">{b}</link>'
+                    else:
+                        pb = str(b)
+                    rendered_parts.append(f"{pa}-{pb}")
+                    continue
+            if tok.isdigit():
+                num = int(tok)
+                if num in active_source_ids:
+                    matched_any = True
+                    rendered_parts.append(f'<link href="#src_{num}" color="{link_fg}">{num}</link>')
+                else:
+                    rendered_parts.append(tok)
+            else:
+                rendered_parts.append(tok)
+        if not matched_any:
+            return m.group(0)
+        cits.append(f'<font color="{link_fg}">[' + ",&#160;".join(rendered_parts) + "]</font>")
+        return f"\x00R{len(cits) - 1}\x00"
+
+    work = _MD_LINK_RE.sub(_stash_link, _INLINE_CODE_RE.sub(_stash_code, escaped))
+    if link_citations and active_source_ids:
+        work = _NUM_CIT_RE.sub(_stash_cit, work)
+    w = _apply_emphasis(work)
+    for i, s in enumerate(cits):
+        w = w.replace(f"\x00R{i}\x00", s)
     for i, s in enumerate(links):
         w = w.replace(f"\x00L{i}\x00", s)
     for i, s in enumerate(codes):
@@ -367,20 +516,40 @@ def _fit_pdf_text(text: str, font_name: str, font_size: float, max_width: float)
 
 
 class NumberedCanvas(pdf_canvas.Canvas):
-    """Two-pass canvas drawing running headers (page 2+) and Page X of Y footers."""
+    """Canvas drawing running headers (page 2+) and Page X of Y footers.
 
-    def __init__(self, *args: Any, header_title: str = "Founder & CEO Operating Anatomy", header_meta: str = "", **kwargs: Any) -> None:
+    When ``total_pages`` is supplied (two-pass indexed build), chrome is drawn live in
+    ``showPage()`` so every PDF internal link destination and outline points to the exact page.
+    """
+
+    def __init__(
+        self,
+        *args: Any,
+        header_title: str = "Founder & CEO Operating Anatomy",
+        header_meta: str = "",
+        total_pages: int | None = None,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self._header_title = sanitize_text_for_pdf(header_title)
         self._header_meta = sanitize_text_for_pdf(header_meta)
+        self._known_total = total_pages
         self._saved_states: list[dict[str, Any]] = []
-        self.total_pages = 0
+        self.total_pages = total_pages or 0
 
     def showPage(self) -> None:
-        self._saved_states.append(dict(self.__dict__))
-        self._startPage()
+        if self._known_total is not None:
+            self._draw_chrome(self._pageNumber, self._known_total)
+            super().showPage()
+        else:
+            self._saved_states.append(dict(self.__dict__))
+            self._startPage()
 
     def save(self) -> None:
+        if self._known_total is not None:
+            self.total_pages = self._known_total
+            super().save()
+            return
         total = len(self._saved_states)
         for idx, state in enumerate(self._saved_states, start=1):
             self.__dict__.update(state)
@@ -423,6 +592,25 @@ class NumberedCanvas(pdf_canvas.Canvas):
         self.restoreState()
 
 
+class _IndexedDocTemplate(SimpleDocTemplate):
+    """SimpleDocTemplate subclass that captures real H2 section page numbers and registers PDF bookmarks."""
+
+    def __init__(self, *args: Any, register_outlines: bool = True, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._register_outlines = register_outlines
+        self.section_pages: dict[str, int] = {}
+
+    def afterFlowable(self, flowable: Flowable) -> None:
+        anchor = getattr(flowable, "_toc_anchor", None)
+        if not anchor:
+            return
+        self.section_pages[anchor] = int(self.page)
+        self.canv.bookmarkPage(anchor)
+        if self._register_outlines:
+            title = getattr(flowable, "_toc_title", anchor)
+            self.canv.addOutlineEntry(sanitize_text_for_pdf(title), anchor, level=0, closed=False)
+
+
 def _pad(t: float, b: float, l: float, r: float, r0: int = 0, r1: int = -1, c1: int = -1) -> list[tuple[Any, ...]]:
     return [
         ("TOPPADDING", (0, r0), (c1, r1), t), ("BOTTOMPADDING", (0, r0), (c1, r1), b),
@@ -438,7 +626,19 @@ def _build_styles() -> StyleSheet1:
         ("MastheadTitle", "Helvetica-Bold", 17.5, 21.5, WHITE, {"spaceAfter": 2}),
         ("MastheadSubtitle", "Helvetica", 9.3, 12.5, BORDER_GRAY, {"spaceBefore": 2}),
         ("MastheadMeta", "Helvetica-Bold", 8.0, 11.0, NAVY, {}),
+        ("CoverEyebrow", "Helvetica-Bold", 8.2, 11.0, TEAL_LIGHT, {"spaceAfter": 5}),
+        ("CoverTitle", "Helvetica-Bold", 21.0, 25.5, WHITE, {"spaceAfter": 4}),
+        ("CoverSubtitle", "Helvetica", 10.0, 13.8, BORDER_GRAY, {"spaceBefore": 2}),
+        ("CoverMeta", "Helvetica-Bold", 8.3, 11.8, NAVY, {}),
         ("EpistemicBadge", "Helvetica-Bold", 7.6, 10.5, AMBER_TEXT, {}),
+        ("EpistemicNote", "Helvetica", 7.8, 10.8, AMBER_TEXT, {"spaceBefore": 2}),
+        ("TocHeading", "Helvetica-Bold", 10.5, 13.5, NAVY, {}),
+        ("TocSummary", "Helvetica", 8.0, 11.0, SLATE, {"alignment": TA_RIGHT}),
+        ("TocHeaderLeft", "Helvetica-Bold", 8.2, 10.8, WHITE, {"alignment": TA_LEFT}),
+        ("TocHeaderRight", "Helvetica-Bold", 8.2, 10.8, WHITE, {"alignment": TA_RIGHT}),
+        ("TocItem", "Helvetica", 8.8, 11.8, CHARCOAL, {"alignment": TA_LEFT}),
+        ("TocPage", "Helvetica-Bold", 8.8, 11.8, NAVY, {"alignment": TA_RIGHT}),
+        ("CoverFooterNote", "Helvetica", 8.0, 11.4, SLATE, {}),
         ("H1", "Helvetica-Bold", 13.5, 17.5, NAVY, {"spaceBefore": 12, "spaceAfter": 5, "keepWithNext": True}),
         ("H2Banner", "Helvetica-Bold", 11.8, 15.0, NAVY, {"keepWithNext": True}),
         ("H3", "Helvetica-Bold", 10.3, 13.8, TEAL, {"spaceBefore": 9.5, "spaceAfter": 3.5, "keepWithNext": True}),
@@ -451,6 +651,37 @@ def _build_styles() -> StyleSheet1:
     for name, fn, fs, lead, col, extra in defs:
         sheet.add(ParagraphStyle(name=name, fontName=fn, fontSize=fs, leading=lead, textColor=col, **({"spaceBefore": 0, "spaceAfter": 0} | extra)))
     return sheet
+
+
+def _strip_md_plain(text: str) -> str:
+    return sanitize_text_for_pdf(_STRIP_MD_RE.sub(lambda m: m.group(1) or m.group(2) or "", text).strip())
+
+
+def _extract_source_ids(blocks: list[MarkdownBlock]) -> set[int]:
+    """Collect every numbered source ID defined inside a trailing ## Sources / ## References section."""
+    ids: set[int] = set()
+    in_sources = False
+    for b in blocks:
+        if isinstance(b, HeadingBlock):
+            if b.level == 2:
+                in_sources = bool(_SOURCES_HEADING_RE.match(b.text.strip()))
+            continue
+        if not in_sources:
+            continue
+        if isinstance(b, TableBlock):
+            for row in b.rows:
+                if row and (m := _SOURCE_REF_CELL_RE.match(row[0])):
+                    ids.add(int(m.group(1)))
+        elif isinstance(b, ListBlock):
+            for it in b.items:
+                if it.ordered and (mm := re.match(r"^(\d+)", it.marker.strip())):
+                    ids.add(int(mm.group(1)))
+                elif pm := _SOURCE_ITEM_PREFIX_RE.match(it.text):
+                    ids.add(int(pm.group(1) or pm.group(2)))
+        elif isinstance(b, ParagraphBlock):
+            if pm := _SOURCE_ITEM_PREFIX_RE.match(b.text):
+                ids.add(int(pm.group(1) or pm.group(2)))
+    return ids
 
 
 def _build_masthead(
@@ -485,20 +716,155 @@ def _build_masthead(
     return [banner]
 
 
-def _compile_heading(block: HeadingBlock, styles: StyleSheet1) -> list[Flowable]:
-    fmt = format_inline_md(block.text)
+def _build_title_page_and_index(
+    styles: StyleSheet1,
+    *,
+    company_display: str,
+    subtitle: str | None,
+    jurisdiction: str | None,
+    archetype: str | None,
+    as_of_date: str | None,
+    toc_entries: list[tuple[str, str]],
+    section_pages: dict[str, int] | None,
+    source_count: int,
+) -> list[Flowable]:
+    """Build dedicated Page 1 executive cover page with clickable Index and verified page numbers."""
+    cover_sub = subtitle or "Institutional Operating, Financial, Competitive, and Governance Manual"
+    hero: list[Flowable] = [
+        Paragraph("FOUNDER &amp; CEO OPERATING ANATOMY DOSSIER", styles["CoverEyebrow"]),
+        Paragraph(format_inline_md(company_display, on_dark=True, link_citations=False), styles["CoverTitle"]),
+        Paragraph(format_inline_md(cover_sub, on_dark=True, link_citations=False), styles["CoverSubtitle"]),
+    ]
+    meta = [p for p in (
+        f"Jurisdiction: {jurisdiction}" if jurisdiction else None,
+        f"Sector Archetype: {archetype}" if archetype else None,
+        f"Data Cut-off: {as_of_date}" if as_of_date else None,
+        f"Prepared: {date.today().isoformat()}",
+    ) if p]
+    scope_cell: list[Flowable] = [
+        Paragraph(xml_escape(EPISTEMIC_BADGE_TEXT), styles["EpistemicBadge"]),
+        Paragraph(
+            "Zones A (historical facts), B (attributed management commitments), and C (observable structural mechanics) only. "
+            "Zero forward forecasts, DCF valuations, price targets, or investment recommendations.",
+            styles["EpistemicNote"],
+        ),
+    ]
+    cover_card = Table([
+        [hero],
+        [Paragraph(format_inline_md("   |   ".join(meta), link_citations=False), styles["CoverMeta"])],
+        [scope_cell],
+    ], colWidths=[USABLE_WIDTH], spaceBefore=0, spaceAfter=14)
+    cover_card.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), NAVY), *_pad(20, 18, 16, 16, 0, 0, 0),
+        ("BACKGROUND", (0, 1), (0, 1), LIGHT_TINT), *_pad(8, 8, 16, 16, 1, 1, 0),
+        ("LINEABOVE", (0, 1), (0, 1), 2.5, TEAL),
+        ("BACKGROUND", (0, 2), (0, 2), AMBER_BG), *_pad(7, 7, 13, 13, 2, 2, 0),
+        ("LINEBEFORE", (0, 2), (0, 2), 3.5, AMBER_BORDER),
+        ("BOX", (0, 0), (-1, -1), 0.7, BORDER_GRAY), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+
+    summary_parts = [f"{len(toc_entries)} Sections"]
+    if source_count > 0:
+        summary_parts.append(f"{source_count} Numbered Sources")
+    idx_hdr = Table(
+        [[
+            Paragraph("REPORT INDEX", styles["TocHeading"]),
+            Paragraph(" | ".join(summary_parts), styles["TocSummary"]),
+        ]],
+        colWidths=[USABLE_WIDTH * 0.55, USABLE_WIDTH * 0.45],
+        spaceBefore=0,
+        spaceAfter=5,
+    )
+    idx_hdr.setStyle(TableStyle([
+        *_pad(0, 4, 0, 0),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.5, TEAL),
+        ("VALIGN", (0, 0), (-1, 0), "BOTTOM"),
+    ]))
+
+    page_col_w = 48.0
+    toc_rows: list[list[Flowable]] = [[
+        Paragraph("Section", styles["TocHeaderLeft"]),
+        Paragraph("Page", styles["TocHeaderRight"]),
+    ]]
+    for anchor, raw_title in toc_entries:
+        plain = _strip_md_plain(raw_title)
+        if pm := _PILLAR_PREFIX_RE.match(plain):
+            label_xml = (
+                f'<link href="#{anchor}" color="#0F2942">'
+                f'<b><font color="#0F766E">{xml_escape(pm.group(1))}:</font></b> '
+                f'{xml_escape(pm.group(2))}</link>'
+            )
+        else:
+            label_xml = f'<link href="#{anchor}" color="#0F2942"><b>{xml_escape(plain)}</b></link>'
+        page_str = str(section_pages[anchor]) if (section_pages and anchor in section_pages) else "00"
+        page_xml = f'<link href="#{anchor}" color="#0F2942">{page_str}</link>'
+        toc_rows.append([
+            Paragraph(label_xml, styles["TocItem"]),
+            Paragraph(page_xml, styles["TocPage"]),
+        ])
+
+    pad_v = 5.2 if len(toc_entries) <= 13 else (4.1 if len(toc_entries) <= 17 else 3.0)
+    toc_tbl = Table(
+        toc_rows,
+        colWidths=[USABLE_WIDTH - page_col_w, page_col_w],
+        repeatRows=1,
+        splitByRow=1,
+        spaceBefore=0,
+        spaceAfter=12,
+    )
+    toc_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.2, TEAL),
+        *_pad(5.0, 5.0, 9, 9, 0, 0),
+        *_pad(pad_v, pad_v, 9, 9, 1, -1),
+        ("LINEBELOW", (0, 1), (-1, -2), 0.4, BORDER_GRAY),
+        ("BOX", (0, 0), (-1, -1), 0.6, BORDER_GRAY),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        *(("BACKGROUND", (0, r), (-1, r), TABLE_STRIPE if r % 2 == 0 else WHITE) for r in range(1, len(toc_rows))),
+    ]))
+
+    nav_text = (
+        "<b>Navigation:</b> Click any section in the Index above to jump directly to that pillar. "
+        "Numbered inline citations (for example, [1], [2, 5]) link directly to their corresponding primary source entry "
+        "in the Sources section at the end of this report."
+        if source_count > 0
+        else "<b>Navigation:</b> Click any section in the Index above to jump directly to that section."
+    )
+    nav_box = Table([[Paragraph(nav_text, styles["CoverFooterNote"])]], colWidths=[USABLE_WIDTH], spaceBefore=0, spaceAfter=0)
+    nav_box.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), TABLE_STRIPE),
+        ("LINEBEFORE", (0, 0), (0, -1), 2.5, TEAL),
+        ("BOX", (0, 0), (-1, -1), 0.5, BORDER_GRAY),
+        *_pad(6, 6, 10, 10),
+    ]))
+    return [cover_card, idx_hdr, toc_tbl, nav_box, PageBreak()]
+
+
+def _compile_heading(
+    block: HeadingBlock,
+    styles: StyleSheet1,
+    *,
+    anchor: str | None = None,
+    first_after_cover: bool = False,
+) -> list[Flowable]:
+    fmt = format_inline_md(block.text, link_citations=False)
     if block.level == 1:
         p = Paragraph(fmt, styles["H1"])
         p.keepWithNext = True
         return [p, HRFlowable(width="100%", thickness=1.0, color=TEAL, spaceBefore=0, spaceAfter=6)]
     if block.level == 2:
-        tbl = Table([[Paragraph(fmt, styles["H2Banner"])]], colWidths=[USABLE_WIDTH], spaceBefore=14, spaceAfter=6)
+        sb = 0 if first_after_cover else 14
+        tbl = Table([[Paragraph(fmt, styles["H2Banner"])]], colWidths=[USABLE_WIDTH], spaceBefore=sb, spaceAfter=6)
         tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (0, 0), TABLE_STRIPE), ("LINEBEFORE", (0, 0), (0, 0), 3.2, TEAL),
             ("LINEBELOW", (0, 0), (0, 0), 1.0, NAVY), *_pad(5.5, 5.5, 9, 8, 0, 0, 0), ("VALIGN", (0, 0), (0, 0), "MIDDLE"),
         ]))
         tbl.keepWithNext = True
-        if re.match(r"^pillar\s+\d+", block.text.strip(), re.I):
+        if anchor:
+            tbl._toc_anchor = anchor  # type: ignore[attr-defined]
+            tbl._toc_title = _strip_md_plain(block.text)  # type: ignore[attr-defined]
+        txt = block.text.strip()
+        if not first_after_cover and (re.match(r"^pillar\s+\d+", txt, re.I) or _SOURCES_HEADING_RE.match(txt)):
             return [CondPageBreak(2.6 * inch), tbl]
         return [tbl]
     return [Paragraph(fmt, styles["H3" if block.level == 3 else "H4"])]
@@ -538,15 +904,58 @@ def _col_widths(headers: list[str], rows: list[list[str]], aligns: list[Align], 
     return [w * (total / cur) for w in widths] if cur > 0 else [total / nc] * nc
 
 
-def _compile_table(block: TableBlock) -> list[Flowable]:
+def _compile_table(
+    block: TableBlock,
+    *,
+    active_source_ids: set[int] | None = None,
+    in_sources: bool = False,
+    emitted_anchors: set[int] | None = None,
+) -> list[Flowable]:
     nc = len(block.headers)
     fs, lead, pv, ph = (8.0, 10.5, 4.0, 5.0) if nc <= 5 else ((7.5, 9.8, 3.8, 4.2) if nc == 6 else ((7.2, 9.2, 3.5, 3.5) if nc <= 8 else (6.7, 8.5, 3.0, 3.0)))
     amap, cfs = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT}, max(6.5, fs - 0.5)
+    is_sources_ref_table = in_sources and nc >= 2 and any(_SOURCE_REF_CELL_RE.match(r[0]) for r in block.rows if r)
     hst = [ParagraphStyle(f"TH_{c}", fontName="Helvetica-Bold", fontSize=fs, leading=lead, textColor=WHITE, alignment=amap[block.alignments[c]], splitLongWords=1) for c in range(nc)]
-    cst = [ParagraphStyle(f"TC_{c}", fontName="Helvetica", fontSize=fs, leading=lead, textColor=CHARCOAL, alignment=amap[block.alignments[c]], splitLongWords=1) for c in range(nc)]
-    data = [[Paragraph(format_inline_md(h, code_font_size=cfs, on_dark=True), hst[c]) for c, h in enumerate(block.headers)]]
-    data.extend([[Paragraph(format_inline_md(cell, code_font_size=cfs), cst[c]) for c, cell in enumerate(r)] for r in block.rows])
-    tbl = Table(data, colWidths=_col_widths(block.headers, block.rows, block.alignments, USABLE_WIDTH), repeatRows=1, splitByRow=1, spaceBefore=5, spaceAfter=8)
+    cst = [
+        ParagraphStyle(
+            f"TC_{c}",
+            fontName="Helvetica-Bold" if (is_sources_ref_table and c == 0) else "Helvetica",
+            fontSize=fs,
+            leading=lead,
+            textColor=TEAL if (is_sources_ref_table and c == 0) else CHARCOAL,
+            alignment=TA_CENTER if (is_sources_ref_table and c == 0) else amap[block.alignments[c]],
+            splitLongWords=1,
+        )
+        for c in range(nc)
+    ]
+    data = [[Paragraph(format_inline_md(h, code_font_size=cfs, on_dark=True, link_citations=False), hst[c]) for c, h in enumerate(block.headers)]]
+    for r in block.rows:
+        row_cells: list[Flowable] = []
+        for c, cell in enumerate(r):
+            if is_sources_ref_table and c == 0:
+                prefix = ""
+                if (sm := _SOURCE_REF_CELL_RE.match(cell)) and emitted_anchors is not None:
+                    sid = int(sm.group(1))
+                    if sid not in emitted_anchors:
+                        emitted_anchors.add(sid)
+                        prefix = f'<a name="src_{sid}"/>'
+                row_cells.append(Paragraph(prefix + format_inline_md(cell, code_font_size=cfs, link_citations=False), cst[c]))
+            else:
+                row_cells.append(Paragraph(
+                    format_inline_md(cell, code_font_size=cfs, active_source_ids=active_source_ids, link_citations=not in_sources),
+                    cst[c],
+                ))
+        data.append(row_cells)
+
+    if is_sources_ref_table and nc == 2:
+        col_w = [44.0, USABLE_WIDTH - 44.0]
+    elif is_sources_ref_table and nc == 3:
+        rem = USABLE_WIDTH - 44.0
+        col_w = [44.0, rem * 0.66, rem * 0.34]
+    else:
+        col_w = _col_widths(block.headers, block.rows, block.alignments, USABLE_WIDTH)
+
+    tbl = Table(data, colWidths=col_w, repeatRows=1, splitByRow=1, spaceBefore=5, spaceAfter=8)
     cmds: list[tuple[Any, ...]] = [
         ("BACKGROUND", (0, 0), (-1, 0), NAVY), ("LINEBELOW", (0, 0), (-1, 0), 1.2, TEAL),
         ("VALIGN", (0, 0), (-1, -1), "TOP"), *_pad(pv, pv, ph, ph),
@@ -557,10 +966,13 @@ def _compile_table(block: TableBlock) -> list[Flowable]:
     return [tbl]
 
 
-def _compile_blockquote(block: BlockquoteBlock, styles: StyleSheet1) -> list[Flowable]:
+def _compile_blockquote(block: BlockquoteBlock, styles: StyleSheet1, *, active_source_ids: set[int] | None = None) -> list[Flowable]:
     bg, bar = (AMBER_BG, AMBER_BORDER) if block.is_warning else (LIGHT_TINT, TEAL)
     st = styles["QuoteWarningBody" if block.is_warning else "QuoteBody"]
-    tbl = Table([[Paragraph(format_inline_md(p, on_amber=block.is_warning), st)] for p in block.paragraphs], colWidths=[USABLE_WIDTH], splitByRow=1, spaceBefore=5, spaceAfter=7)
+    tbl = Table(
+        [[Paragraph(format_inline_md(p, on_amber=block.is_warning, active_source_ids=active_source_ids), st)] for p in block.paragraphs],
+        colWidths=[USABLE_WIDTH], splitByRow=1, spaceBefore=5, spaceAfter=7,
+    )
     tbl.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), bg), ("LINEBEFORE", (0, 0), (0, -1), 3.0, bar),
         *_pad(3.5, 3.5, 10, 10), ("TOPPADDING", (0, 0), (-1, 0), 6), ("BOTTOMPADDING", (0, -1), (-1, -1), 6), ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -568,13 +980,30 @@ def _compile_blockquote(block: BlockquoteBlock, styles: StyleSheet1) -> list[Flo
     return [tbl]
 
 
-def _compile_list(block: ListBlock) -> list[Flowable]:
+def _compile_list(
+    block: ListBlock,
+    *,
+    active_source_ids: set[int] | None = None,
+    in_sources: bool = False,
+    emitted_anchors: set[int] | None = None,
+) -> list[Flowable]:
     glyphs = ("•", "–", "·", "·")
     out: list[Flowable] = []
     for idx, it in enumerate(block.items):
         d = min(max(it.indent_level, 0), 3)
         st = ParagraphStyle(f"LI_{d}_{idx}", fontName="Helvetica", fontSize=9.1, leading=13.0, textColor=CHARCOAL, leftIndent=14 + d * 12, bulletIndent=4 + d * 12, spaceBefore=1.0, spaceAfter=2.5)
-        out.append(Paragraph(f"<bullet>{xml_escape(it.marker if it.ordered else glyphs[d])}</bullet>{format_inline_md(it.text)}", st))
+        anchor_xml = ""
+        if in_sources and emitted_anchors is not None:
+            sid: int | None = None
+            if it.ordered and (mm := re.match(r"^(\d+)", it.marker.strip())):
+                sid = int(mm.group(1))
+            elif pm := _SOURCE_ITEM_PREFIX_RE.match(it.text):
+                sid = int(pm.group(1) or pm.group(2))
+            if sid is not None and sid not in emitted_anchors:
+                emitted_anchors.add(sid)
+                anchor_xml = f'<a name="src_{sid}"/>'
+        body_xml = format_inline_md(it.text, active_source_ids=active_source_ids, link_citations=not in_sources)
+        out.append(Paragraph(f"<bullet>{xml_escape(it.marker if it.ordered else glyphs[d])}</bullet>{anchor_xml}{body_xml}", st))
     out.append(Spacer(1, 3))
     return out
 
@@ -617,7 +1046,7 @@ def _build_image_flowable(block: ImageBlock, styles: StyleSheet1, base_dir: Path
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), *_pad(4, 4, 2, 2, 0, 0, 0), ("BOX", (0, 0), (-1, -1), 0.6, BORDER_GRAY),
     ]
     if block.alt_text:
-        rows.append([Paragraph(format_inline_md(block.alt_text), styles["ImageCaption"])])
+        rows.append([Paragraph(format_inline_md(block.alt_text, link_citations=False), styles["ImageCaption"])])
         cmds.extend([("BACKGROUND", (0, 1), (0, 1), TABLE_STRIPE), ("LINEABOVE", (0, 1), (0, 1), 0.5, BORDER_GRAY), *_pad(4, 4, 6, 6, 1, 1, 0)])
     card = Table(rows, colWidths=[USABLE_WIDTH])
     card.setStyle(TableStyle(cmds))
@@ -631,11 +1060,93 @@ def _resolve_cover_title(blocks: list[MarkdownBlock], company_name: str | None, 
         masthead = f"{cn} ({ct})" if (ct and f"({ct})" not in cn.upper()) else cn
     else:
         masthead = first_h1 or (ticker.strip().upper() if ticker else "Company Operating Anatomy")
-    header_title = masthead if "operating anatomy" in masthead.lower() else f"{masthead} — Founder & CEO Operating Anatomy"
+    header_title = masthead if "operating anatomy" in masthead.lower() else f"{masthead} - Founder & CEO Operating Anatomy"
     low = first_h1.lower()
     is_content = any(kw in low for kw in ("executive anatomy", "1-page", "anatomy card", "pillar "))
     suppress = bool(first_h1 and not is_content and (not company_name or company_name.strip().lower() in low or (ticker and ticker.strip().lower() in low)))
     return masthead, header_title, suppress
+
+
+def _assemble_story(
+    blocks: list[MarkdownBlock],
+    styles: StyleSheet1,
+    *,
+    masthead: str,
+    subtitle: str | None,
+    jurisdiction: str | None,
+    archetype: str | None,
+    as_of_date: str | None,
+    resolved_base: Path | None,
+    allow_missing_images: bool,
+    suppress_h1: bool,
+    has_title_page: bool,
+    toc_entries: list[tuple[str, str]],
+    section_pages: dict[str, int] | None,
+    active_source_ids: set[int],
+) -> list[Flowable]:
+    if has_title_page:
+        story: list[Flowable] = _build_title_page_and_index(
+            styles,
+            company_display=masthead,
+            subtitle=subtitle,
+            jurisdiction=jurisdiction,
+            archetype=archetype,
+            as_of_date=as_of_date,
+            toc_entries=toc_entries,
+            section_pages=section_pages,
+            source_count=len(active_source_ids),
+        )
+    else:
+        story = _build_masthead(
+            styles,
+            company_display=masthead,
+            subtitle=subtitle,
+            jurisdiction=jurisdiction,
+            archetype=archetype,
+            as_of_date=as_of_date,
+        )
+
+    body_blocks = blocks[1:] if suppress_h1 else blocks
+    h2_idx = 0
+    in_sources = False
+    emitted_anchors: set[int] = set()
+    first_body_block = True
+    for b in body_blocks:
+        if isinstance(b, HeadingBlock):
+            anchor: str | None = None
+            if b.level == 2:
+                anchor = f"sec_{h2_idx}"
+                h2_idx += 1
+                in_sources = bool(_SOURCES_HEADING_RE.match(b.text.strip()))
+            story.extend(_compile_heading(b, styles, anchor=anchor, first_after_cover=(has_title_page and first_body_block)))
+        elif isinstance(b, ParagraphBlock):
+            anchor_xml = ""
+            if in_sources and (pm := _SOURCE_ITEM_PREFIX_RE.match(b.text)):
+                sid = int(pm.group(1) or pm.group(2))
+                if sid not in emitted_anchors:
+                    emitted_anchors.add(sid)
+                    anchor_xml = f'<a name="src_{sid}"/>'
+            story.append(Paragraph(
+                anchor_xml + format_inline_md(b.text, active_source_ids=active_source_ids, link_citations=not in_sources),
+                styles["Body"],
+            ))
+        elif isinstance(b, TableBlock):
+            story.extend(_compile_table(b, active_source_ids=active_source_ids, in_sources=in_sources, emitted_anchors=emitted_anchors))
+        elif isinstance(b, BlockquoteBlock):
+            story.extend(_compile_blockquote(b, styles, active_source_ids=active_source_ids))
+        elif isinstance(b, ListBlock):
+            story.extend(_compile_list(b, active_source_ids=active_source_ids, in_sources=in_sources, emitted_anchors=emitted_anchors))
+        elif isinstance(b, CodeBlock):
+            story.extend(_compile_code_block(b, styles))
+        elif isinstance(b, ImageBlock):
+            story.append(_build_image_flowable(b, styles, resolved_base, allow_missing_images=allow_missing_images))
+        elif isinstance(b, RuleBlock):
+            story.append(HRFlowable(width="100%", thickness=0.5, color=BORDER_GRAY, spaceBefore=6, spaceAfter=6))
+        first_body_block = False
+
+    if len(story) == 1:
+        story.append(Spacer(1, 6))
+    return story
 
 
 def markdown_to_pdf_bytes(
@@ -649,45 +1160,74 @@ def markdown_to_pdf_bytes(
     as_of_date: str | None = None,
     base_dir: Path | str | None = None,
     allow_missing_images: bool = False,
+    include_title_page: bool | None = None,
+    auto_number_citations: bool = True,
 ) -> tuple[bytes, int]:
     """Compile Markdown into an institutional ReportLab PDF buffer and return (pdf_bytes, page_count)."""
-    blocks, styles = parse_markdown_blocks(markdown_text), _build_styles()
+    effective_md = convert_verbose_citations_to_numbered(markdown_text) if auto_number_citations else markdown_text
+    blocks, styles = parse_markdown_blocks(effective_md), _build_styles()
     resolved_base = Path(base_dir) if base_dir is not None else None
     masthead, header_title, suppress_h1 = _resolve_cover_title(blocks, company_name, ticker)
 
-    story: list[Flowable] = _build_masthead(
-        styles, company_display=masthead, subtitle=subtitle,
-        jurisdiction=jurisdiction, archetype=archetype, as_of_date=as_of_date,
-    )
-    for b in (blocks[1:] if suppress_h1 else blocks):
-        if isinstance(b, HeadingBlock):
-            story.extend(_compile_heading(b, styles))
-        elif isinstance(b, ParagraphBlock):
-            story.append(Paragraph(format_inline_md(b.text), styles["Body"]))
-        elif isinstance(b, TableBlock):
-            story.extend(_compile_table(b))
-        elif isinstance(b, BlockquoteBlock):
-            story.extend(_compile_blockquote(b, styles))
-        elif isinstance(b, ListBlock):
-            story.extend(_compile_list(b))
-        elif isinstance(b, CodeBlock):
-            story.extend(_compile_code_block(b, styles))
-        elif isinstance(b, ImageBlock):
-            story.append(_build_image_flowable(b, styles, resolved_base, allow_missing_images=allow_missing_images))
-        elif isinstance(b, RuleBlock):
-            story.append(HRFlowable(width="100%", thickness=0.5, color=BORDER_GRAY, spaceBefore=6, spaceAfter=6))
-    if len(story) == 1:
-        story.append(Spacer(1, 6))
+    body_blocks = blocks[1:] if suppress_h1 else blocks
+    toc_entries = [(f"sec_{idx}", b.text.strip()) for idx, b in enumerate(b for b in body_blocks if isinstance(b, HeadingBlock) and b.level == 2)]
+    active_source_ids = _extract_source_ids(body_blocks)
+    has_title_page = bool(include_title_page) if include_title_page is not None else (len(toc_entries) >= 2)
 
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf, pagesize=letter, leftMargin=LEFT_MARGIN, rightMargin=RIGHT_MARGIN,
-        topMargin=TOP_MARGIN, bottomMargin=BOTTOM_MARGIN,
-        title=sanitize_text_for_pdf(masthead), author="Company Deep Research — Founder & CEO Operating Anatomy",
-    )
     meta = [p for p in (jurisdiction, archetype, f"As of {as_of_date}" if as_of_date else None) if p]
-    doc.build(story, canvasmaker=functools.partial(NumberedCanvas, header_title=header_title, header_meta=" | ".join(meta)))
-    return buf.getvalue(), int(doc.page)
+    header_meta = " | ".join(meta)
+    doc_title = sanitize_text_for_pdf(masthead)
+    doc_author = "Company Deep Research - Founder & CEO Operating Anatomy"
+
+    def _run_pass(section_pages: dict[str, int] | None, known_total: int | None, *, outlines: bool) -> tuple[bytes, int, dict[str, int]]:
+        story = _assemble_story(
+            blocks,
+            styles,
+            masthead=masthead,
+            subtitle=subtitle,
+            jurisdiction=jurisdiction,
+            archetype=archetype,
+            as_of_date=as_of_date,
+            resolved_base=resolved_base,
+            allow_missing_images=allow_missing_images,
+            suppress_h1=suppress_h1,
+            has_title_page=has_title_page,
+            toc_entries=toc_entries,
+            section_pages=section_pages,
+            active_source_ids=active_source_ids,
+        )
+        buf = io.BytesIO()
+        doc = _IndexedDocTemplate(
+            buf,
+            pagesize=letter,
+            leftMargin=LEFT_MARGIN,
+            rightMargin=RIGHT_MARGIN,
+            topMargin=TOP_MARGIN,
+            bottomMargin=BOTTOM_MARGIN,
+            title=doc_title,
+            author=doc_author,
+            register_outlines=outlines,
+        )
+        doc.build(
+            story,
+            canvasmaker=functools.partial(
+                NumberedCanvas,
+                header_title=header_title,
+                header_meta=header_meta,
+                total_pages=known_total,
+            ),
+        )
+        return buf.getvalue(), int(doc.page), dict(doc.section_pages)
+
+    if has_title_page or active_source_ids:
+        _, total_pages, sec_pages = _run_pass(None, None, outlines=False)
+        pdf_bytes, final_pages, final_sec_pages = _run_pass(sec_pages, total_pages, outlines=True)
+        if final_pages != total_pages or final_sec_pages != sec_pages:
+            pdf_bytes, final_pages, _ = _run_pass(final_sec_pages, final_pages, outlines=True)
+        return pdf_bytes, final_pages
+
+    pdf_bytes, final_pages, _ = _run_pass(None, None, outlines=bool(toc_entries))
+    return pdf_bytes, final_pages
 
 
 def render_markdown_to_pdf(
@@ -702,6 +1242,8 @@ def render_markdown_to_pdf(
     as_of_date: str | None = None,
     base_dir: Path | str | None = None,
     allow_missing_images: bool = False,
+    include_title_page: bool | None = None,
+    auto_number_citations: bool = True,
 ) -> dict[str, Any]:
     """Read Markdown from disk, compile institutional PDF, write atomically, and return metadata."""
     in_path, out_path = Path(md_path), Path(pdf_path)
@@ -713,6 +1255,7 @@ def render_markdown_to_pdf(
         company_name=company_name, ticker=ticker, subtitle=subtitle,
         jurisdiction=jurisdiction, archetype=archetype, as_of_date=as_of_date,
         base_dir=eff_base, allow_missing_images=allow_missing_images,
+        include_title_page=include_title_page, auto_number_citations=auto_number_citations,
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.parent / f".{out_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
