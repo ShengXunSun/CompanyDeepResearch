@@ -1,11 +1,15 @@
-"""Institutional ReportLab PDF compiler for company-deep-research v2 Markdown reports."""
+"""Institutional ReportLab PDF compiler for company-deep-research Markdown reports."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 import functools
+import hashlib
+import hmac
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -36,6 +40,7 @@ NAVY, TEAL, TEAL_LIGHT = colors.HexColor("#0F2942"), colors.HexColor("#0F766E"),
 CHARCOAL, SLATE = colors.HexColor("#1E293B"), colors.HexColor("#475569")
 LIGHT_TINT, TABLE_STRIPE, BORDER_GRAY = colors.HexColor("#F1F5F9"), colors.HexColor("#F8FAFC"), colors.HexColor("#CBD5E1")
 AMBER_BG, AMBER_BORDER, AMBER_TEXT, WHITE = colors.HexColor("#FEF3C7"), colors.HexColor("#D97706"), colors.HexColor("#92400E"), colors.white
+CRIMSON = colors.HexColor("#B91C1C")
 
 EPISTEMIC_BADGE_TEXT = "PURE COMPANY ANATOMY: HISTORICAL FACTS, DISCLOSED COMMITMENTS & STRUCTURAL MECHANICS ONLY"
 FOOTER_DISCLAIMER_TEXT = "Historical & Structural Operating Anatomy Only | Zero Forecasts or Investment Advice"
@@ -263,7 +268,6 @@ def format_inline_md(
     codes: list[str] = []
     links: list[str] = []
     cits: list[str] = []
-    # Explicit high-contrast (WCAG >= 6.9:1) text/background pairs prevent white-on-light text in dark headers.
     if on_dark:
         code_fg, code_bg, link_fg = "#FFFFFF", "#1E3A5F", "#5EEAD4"
     elif on_amber:
@@ -491,7 +495,6 @@ def parse_markdown_blocks(markdown_text: str) -> list[MarkdownBlock]:
 
 
 def _fit_pdf_text(text: str, font_name: str, font_size: float, max_width: float) -> str:
-    """Truncate text cleanly at a word/separator boundary to fit within max_width points."""
     if not text or pdfmetrics.stringWidth(text, font_name, font_size) <= max_width:
         return text
     ell = "..."
@@ -508,7 +511,6 @@ def _fit_pdf_text(text: str, font_name: str, font_size: float, max_width: float)
             break
     if out:
         return out.rstrip(" |,:;-") + ell
-    # Single unbreakable token fallback
     cut = text
     while cut and pdfmetrics.stringWidth(cut, font_name, font_size) > budget:
         cut = cut[:-1]
@@ -592,23 +594,27 @@ class NumberedCanvas(pdf_canvas.Canvas):
         self.restoreState()
 
 
-class _IndexedDocTemplate(SimpleDocTemplate):
-    """SimpleDocTemplate subclass that captures real H2 section page numbers and registers PDF bookmarks."""
+class _AnchoredTable(Table):
+    def __init__(self, *args: Any, toc_anchor: str | None = None, toc_title: str | None = None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.toc_anchor = toc_anchor
+        self.toc_title = toc_title
 
+
+class _IndexedDocTemplate(SimpleDocTemplate):
     def __init__(self, *args: Any, register_outlines: bool = True, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._register_outlines = register_outlines
         self.section_pages: dict[str, int] = {}
 
     def afterFlowable(self, flowable: Flowable) -> None:
-        anchor = getattr(flowable, "_toc_anchor", None)
-        if not anchor:
+        if not isinstance(flowable, _AnchoredTable) or not flowable.toc_anchor:
             return
+        anchor = flowable.toc_anchor
         self.section_pages[anchor] = int(self.page)
         self.canv.bookmarkPage(anchor)
         if self._register_outlines:
-            title = getattr(flowable, "_toc_title", anchor)
-            self.canv.addOutlineEntry(sanitize_text_for_pdf(title), anchor, level=0, closed=False)
+            self.canv.addOutlineEntry(sanitize_text_for_pdf(flowable.toc_title or anchor), anchor, level=0, closed=False)
 
 
 def _pad(t: float, b: float, l: float, r: float, r0: int = 0, r1: int = -1, c1: int = -1) -> list[tuple[Any, ...]]:
@@ -632,6 +638,11 @@ def _build_styles() -> StyleSheet1:
         ("CoverMeta", "Helvetica-Bold", 8.3, 11.8, NAVY, {}),
         ("EpistemicBadge", "Helvetica-Bold", 7.6, 10.5, AMBER_TEXT, {}),
         ("EpistemicNote", "Helvetica", 7.8, 10.8, AMBER_TEXT, {"spaceBefore": 2}),
+        ("AuditBoxHeader", "Helvetica-Bold", 7.4, 9.6, WHITE, {"alignment": TA_LEFT}),
+        ("AuditBoxBadge", "Helvetica-Bold", 7.2, 9.6, TEAL_LIGHT, {"alignment": TA_RIGHT}),
+        ("AuditLabel", "Helvetica-Bold", 7.5, 10.0, NAVY, {"alignment": TA_LEFT}),
+        ("AuditValue", "Helvetica", 7.5, 10.0, CHARCOAL, {"alignment": TA_LEFT}),
+        ("DraftBuildNote", "Helvetica", 7.6, 10.4, SLATE, {"alignment": TA_LEFT}),
         ("TocHeading", "Helvetica-Bold", 10.5, 13.5, NAVY, {}),
         ("TocSummary", "Helvetica", 8.0, 11.0, SLATE, {"alignment": TA_RIGHT}),
         ("TocHeaderLeft", "Helvetica-Bold", 8.2, 10.8, WHITE, {"alignment": TA_LEFT}),
@@ -658,7 +669,6 @@ def _strip_md_plain(text: str) -> str:
 
 
 def _extract_source_ids(blocks: list[MarkdownBlock]) -> set[int]:
-    """Collect every numbered source ID defined inside a trailing ## Sources / ## References section."""
     ids: set[int] = set()
     in_sources = False
     for b in blocks:
@@ -684,9 +694,420 @@ def _extract_source_ids(blocks: list[MarkdownBlock]) -> set[int]:
     return ids
 
 
+@dataclass(frozen=True)
+class _AuditSummaryView:
+    status_label: str
+    status_tone: Literal["pass", "warn", "fail"]
+    release_badge: str
+    md_hash_short: str | None
+    tieouts_verified: int
+    tieouts_checked: int
+    tieouts_missing: int
+    tieouts_contradictory: int
+    quant_cited: int
+    quant_total: int
+    assumptions: int
+    causal_flags: int
+    zone_d: int
+    source_review_text: str
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    return _sha256_bytes(path.read_bytes())
+
+
+def _hashes_match(actual: str, expected: Any) -> bool:
+    return (
+        isinstance(expected, str)
+        and bool(expected.strip())
+        and hmac.compare_digest(actual.lower(), expected.strip().lower())
+    )
+
+
+def _resolve_audited_path(
+    explicit: Path | str | None,
+    recorded: Any,
+    eff_base: Path,
+    audit_dir: Path,
+    default_name: str | None = None,
+) -> Path | None:
+    if explicit is not None:
+        return Path(explicit)
+    if isinstance(recorded, str) and recorded.strip():
+        cand = Path(recorded.strip())
+        if cand.is_absolute():
+            return cand
+        for root in (eff_base, audit_dir):
+            joined = root / cand
+            if joined.is_file():
+                return joined
+        return cand if cand.is_file() else (eff_base / cand)
+    return (eff_base / default_name) if default_name else None
+
+
+def _load_audit_json(audit_file: Path, *, gate_prefix: str) -> dict[str, Any]:
+    if not audit_file.is_file():
+        raise FileNotFoundError(f"Audit JSON file not found: {audit_file}")
+    try:
+        raw = json.loads(audit_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{gate_prefix}: invalid JSON in {audit_file}: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ValueError(f"{gate_prefix}: audit JSON must be a JSON object.")
+    return raw
+
+
+def _verify_markdown_hash(
+    md_file: Path,
+    audit: dict[str, Any],
+    *,
+    gate_prefix: str,
+    md_bytes: bytes | None = None,
+) -> dict[str, Any]:
+    artifact_hashes = audit.get("artifact_hashes")
+    if (
+        not isinstance(artifact_hashes, dict)
+        or not isinstance(artifact_hashes.get("report_md_sha256"), str)
+        or not artifact_hashes["report_md_sha256"].strip()
+    ):
+        raise ValueError(f"{gate_prefix}: audit_report.json lacks artifact_hashes; re-run audit_report.py.")
+    actual_md_hash = _sha256_bytes(md_bytes if md_bytes is not None else md_file.read_bytes())
+    if not _hashes_match(actual_md_hash, artifact_hashes["report_md_sha256"]):
+        raise ValueError(f"{gate_prefix}: Markdown report changed after audit; re-run audit_report.py.")
+    return artifact_hashes
+
+
+def verify_audit_markdown_binding(
+    md_path: Path | str,
+    audit_json_path: Path | str,
+    *,
+    md_bytes: bytes | None = None,
+) -> dict[str, Any]:
+    """Verify audit_report.json SHA-256 matches the Markdown bytes so stale audits cannot stamp edited drafts."""
+    md_file, audit_file = Path(md_path), Path(audit_json_path)
+    if md_bytes is None and not md_file.is_file():
+        raise FileNotFoundError(f"Markdown input file not found: {md_file}")
+    audit = _load_audit_json(audit_file, gate_prefix="Audit binding blocked")
+    _verify_markdown_hash(md_file, audit, gate_prefix="Audit binding blocked", md_bytes=md_bytes)
+    return audit
+
+
+def verify_audit_release_gate(
+    md_path: Path | str,
+    audit_json_path: Path | str,
+    *,
+    base_dir: Path | str | None = None,
+    anatomy_path: Path | str | None = None,
+    evidence_map_path: Path | str | None = None,
+    md_bytes: bytes | None = None,
+) -> dict[str, Any]:
+    """Enforce strict release gate verifying audit pass status and SHA-256 hashes of all audited artifacts."""
+    md_file, audit_file = Path(md_path), Path(audit_json_path)
+    if md_bytes is None and not md_file.is_file():
+        raise FileNotFoundError(f"Markdown input file not found: {md_file}")
+    audit = _load_audit_json(audit_file, gate_prefix="Release gate blocked")
+
+    raw_err = audit.get("error_count", 1)
+    try:
+        err_count = int(raw_err) if (raw_err is not None and not isinstance(raw_err, bool)) else 1
+    except (TypeError, ValueError):
+        err_count = 1
+    if audit.get("passed") is not True or err_count != 0:
+        raise ValueError("Release gate blocked: audit did not pass with 0 errors.")
+
+    artifact_hashes = _verify_markdown_hash(md_file, audit, gate_prefix="Release gate blocked", md_bytes=md_bytes)
+    eff_base = Path(base_dir).resolve() if base_dir is not None else md_file.resolve().parent
+    audit_dir = audit_file.resolve().parent
+
+    if expected_anatomy := artifact_hashes.get("anatomy_json_sha256"):
+        if not isinstance(expected_anatomy, str) or not expected_anatomy.strip():
+            raise ValueError("Release gate blocked: invalid anatomy_json_sha256 in audit_report.json; re-run audit_report.py.")
+        anat_file = _resolve_audited_path(
+            anatomy_path,
+            artifact_hashes.get("anatomy_path"),
+            eff_base,
+            audit_dir,
+            default_name="company_anatomy.json",
+        )
+        if anat_file is None or not anat_file.is_file():
+            raise ValueError(
+                f"Release gate blocked: audited company_anatomy.json not found ({anat_file}); pass --anatomy or re-run audit_report.py."
+            )
+        if not _hashes_match(_sha256_file(anat_file), expected_anatomy):
+            raise ValueError(
+                f"Release gate blocked: company_anatomy.json changed after audit ({anat_file}); re-run audit_report.py."
+            )
+
+    if expected_ev := artifact_hashes.get("evidence_map_sha256"):
+        if not isinstance(expected_ev, str) or not expected_ev.strip():
+            raise ValueError("Release gate blocked: invalid evidence_map_sha256 in audit_report.json; re-run audit_report.py.")
+        ev_file = _resolve_audited_path(
+            evidence_map_path,
+            artifact_hashes.get("evidence_map_path"),
+            eff_base,
+            audit_dir,
+            default_name="claim_evidence.json",
+        )
+        if ev_file is None or not ev_file.is_file():
+            raise ValueError(
+                f"Release gate blocked: audited evidence map not found ({ev_file}); pass --evidence-map or re-run audit_report.py."
+            )
+        if not _hashes_match(_sha256_file(ev_file), expected_ev):
+            raise ValueError(
+                f"Release gate blocked: evidence map changed after audit ({ev_file}); re-run audit_report.py."
+            )
+
+    charts_hashes = artifact_hashes.get("charts_sha256")
+    if charts_hashes is not None:
+        if not isinstance(charts_hashes, dict):
+            raise ValueError("Release gate blocked: invalid charts_sha256 in audit_report.json; re-run audit_report.py.")
+        for chart_rel, expected_chart in charts_hashes.items():
+            raw_chart = Path(str(chart_rel))
+            chart_file = raw_chart if raw_chart.is_absolute() else (eff_base / raw_chart)
+            if not chart_file.is_file():
+                raise ValueError(
+                    f"Release gate blocked: audited chart not found ({chart_rel}); re-run audit_report.py."
+                )
+            if not _hashes_match(_sha256_file(chart_file), expected_chart):
+                raise ValueError(
+                    f"Release gate blocked: chart changed after audit ({chart_rel}); re-run audit_report.py."
+                )
+
+    return audit
+
+
+def _int_or_none(val: Any) -> int | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _humanize_slug(text: str) -> str:
+    cleaned = re.sub(r"[_\-]+", " ", text.strip())
+    return cleaned[:1].upper() + cleaned[1:] if cleaned else "Manual primary-filing review required"
+
+
+def _format_source_review_status(
+    semantic_status: str,
+    passages_located: int | None,
+    claims_total: int,
+) -> str:
+    low = semantic_status.strip().lower()
+    if low == "evidence_map_invalid":
+        if passages_located is not None and claims_total > 0:
+            return f"Claim map has errors ({passages_located}/{claims_total} passages located) - manual filing review required"
+        return "Claim map has errors - manual primary-filing review required"
+    if passages_located is not None:
+        if claims_total > 0:
+            if passages_located >= claims_total and passages_located > 0:
+                return f"{passages_located}/{claims_total} passages located in primary filings (human semantic review still advised)"
+            if passages_located > 0:
+                unloc = claims_total - passages_located
+                return f"{passages_located}/{claims_total} passages located ({unloc} unlocated - manual filing review required)"
+            return f"0/{claims_total} passages located in filings - manual primary-filing review required"
+        if passages_located > 0:
+            return f"{passages_located} evidence passage(s) located in filings (human semantic review still advised)"
+        return "0 passages located - manual primary-filing review required"
+    if low in ("", "not_performed_manual_review_required"):
+        return "Not performed - manual primary-filing review required (0 passages located)"
+    return f"{_humanize_slug(semantic_status)} (manual filing review required)"
+
+
+def _normalize_audit_summary(audit_summary: Mapping[str, Any], *, is_release: bool = False) -> _AuditSummaryView:
+    raw = dict(audit_summary)
+    di = raw["data_integrity_summary"] if isinstance(raw.get("data_integrity_summary"), Mapping) else raw
+    ais = raw["ais_summary"] if isinstance(raw.get("ais_summary"), Mapping) else {}
+    tie_list = raw.get("numeric_tieouts") if isinstance(raw.get("numeric_tieouts"), list) else []
+
+    def _pick(*keys: str) -> Any:
+        for src in (di, raw, ais):
+            for k in keys:
+                if k in src and src[k] is not None:
+                    return src[k]
+        return None
+
+    verified = _int_or_none(_pick("dossier_tieouts_verified", "annual_facts_verified"))
+    if verified is None:
+        verified = sum(1 for t in tie_list if isinstance(t, Mapping) and t.get("status") == "verified")
+
+    checked = _int_or_none(_pick("dossier_tieouts_checked", "annual_facts_checked"))
+    if checked is None:
+        checked = sum(1 for t in tie_list if isinstance(t, Mapping) and t.get("status") != "excluded_missing_in_dossier")
+
+    contradictory = _int_or_none(_pick("dossier_tieouts_contradictory", "tieouts_contradictory"))
+    if contradictory is None:
+        contradictory = sum(
+            1 for t in tie_list if isinstance(t, Mapping) and t.get("status") in ("mismatch_error", "contradictory")
+        )
+
+    missing = _int_or_none(_pick("dossier_tieouts_missing", "tieouts_missing"))
+    if missing is None:
+        if tie_list:
+            missing = sum(1 for t in tie_list if isinstance(t, Mapping) and t.get("status") == "not_found")
+        else:
+            unresolved = _int_or_none(_pick("unresolved_tieout_discrepancies"))
+            missing = max(0, unresolved - contradictory) if unresolved is not None else 0
+
+    quant_cited = _int_or_none(_pick("quant_paragraphs_with_citation", "quant_paragraphs_cited")) or 0
+    quant_total = _int_or_none(_pick("quant_paragraphs_total")) or 0
+    assumptions = _int_or_none(_pick("assumption_dependent_items")) or 0
+    causal_flags = _int_or_none(_pick("unsupported_causal_flags")) or 0
+    zone_d = _int_or_none(_pick("zone_d_violations")) or 0
+    claims_total = _int_or_none(_pick("evidence_map_claims_total")) or 0
+
+    semantic_status = str(_pick("semantic_source_verification") or "not_performed_manual_review_required")
+    passages_located = _int_or_none(_pick("evidence_passages_located"))
+    source_review_text = _format_source_review_status(semantic_status, passages_located, claims_total)
+
+    raw_status = raw.get("audit_status") or (di.get("audit_status") if isinstance(di, Mapping) else None)
+    passed = raw.get("passed") if "passed" in raw else (di.get("passed") if isinstance(di, Mapping) else None)
+    err_count = _int_or_none(raw.get("error_count"))
+    warn_count = _int_or_none(raw.get("warn_count")) or 0
+
+    if passed is False or (err_count is not None and err_count > 0):
+        status_label = "FAIL"
+    elif isinstance(raw_status, str) and raw_status.strip():
+        status_label = raw_status.strip()
+    elif contradictory > 0 or zone_d > 0:
+        status_label = "FAIL"
+    elif warn_count > 0 or missing > 0 or causal_flags > 0:
+        status_label = "REVIEW_NEEDED"
+    else:
+        status_label = "PASS"
+
+    up = status_label.upper()
+    if "FAIL" in up or passed is False:
+        status_tone: Literal["pass", "warn", "fail"] = "fail"
+    elif "REVIEW" in up or "WARN" in up:
+        status_tone = "warn"
+    else:
+        status_tone = "pass"
+
+    hashes = raw.get("artifact_hashes") if isinstance(raw.get("artifact_hashes"), Mapping) else {}
+    raw_md_h = hashes.get("report_md_sha256")
+    md_hash_short = raw_md_h.strip()[:12] if isinstance(raw_md_h, str) and raw_md_h.strip() else None
+
+    return _AuditSummaryView(
+        status_label=status_label,
+        status_tone=status_tone,
+        release_badge="AUDIT-BOUND RELEASE" if is_release else "DRAFT AUDIT PREVIEW",
+        md_hash_short=md_hash_short,
+        tieouts_verified=verified,
+        tieouts_checked=checked,
+        tieouts_missing=missing,
+        tieouts_contradictory=contradictory,
+        quant_cited=quant_cited,
+        quant_total=quant_total,
+        assumptions=assumptions,
+        causal_flags=causal_flags,
+        zone_d=zone_d,
+        source_review_text=source_review_text,
+    )
+
+
+def _build_audit_summary_box(
+    styles: StyleSheet1,
+    audit_summary: Mapping[str, Any],
+    *,
+    is_release: bool = False,
+) -> Table:
+    view = _normalize_audit_summary(audit_summary, is_release=is_release)
+    tone_color, tone_hex = {
+        "pass": (TEAL, "#0F766E"),
+        "warn": (AMBER_BORDER, "#92400E"),
+        "fail": (CRIMSON, "#B91C1C"),
+    }[view.status_tone]
+    badge_hex = "#5EEAD4" if is_release else "#FDE68A"
+
+    if is_release and view.md_hash_short:
+        binding_note = f"Release gate verified (SHA-256: {view.md_hash_short})"
+    elif is_release:
+        binding_note = "Release gate verified"
+    elif view.md_hash_short:
+        binding_note = f"Draft build (MD SHA-256: {view.md_hash_short})"
+    else:
+        binding_note = "Draft build (not release-locked)"
+
+    status_xml = (
+        f'<b><font color="{tone_hex}">{xml_escape(sanitize_text_for_pdf(view.status_label))}</font></b>'
+        f'  |  {xml_escape(binding_note)}'
+    )
+    tieout_txt = (
+        f"{view.tieouts_verified}/{view.tieouts_checked} verified | "
+        f"{view.tieouts_missing} missing | {view.tieouts_contradictory} contradictory"
+    )
+    cit_txt = (
+        f"{view.quant_cited}/{view.quant_total} quant paragraphs cited | "
+        f"{view.assumptions} assumption-dependent items | "
+        f"{view.causal_flags} causal flags | {view.zone_d} Zone-D"
+    )
+    src_txt = sanitize_text_for_pdf(view.source_review_text)
+
+    label_w = 114.0
+    val_w = USABLE_WIDTH - label_w
+    header_inner_w = USABLE_WIDTH - 16.0
+    header_tbl = Table(
+        [[
+            Paragraph("PROGRAMMATIC EVIDENCE &amp; INTEGRITY SUMMARY", styles["AuditBoxHeader"]),
+            Paragraph(f'<font color="{badge_hex}">{xml_escape(view.release_badge)}</font>', styles["AuditBoxBadge"]),
+        ]],
+        colWidths=[header_inner_w * 0.68, header_inner_w * 0.32],
+    )
+    header_tbl.setStyle(TableStyle([*_pad(0, 0, 0, 0), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+
+    rows: list[list[Flowable | str]] = [
+        [header_tbl, ""],
+        [Paragraph("Audit status", styles["AuditLabel"]), Paragraph(status_xml, styles["AuditValue"])],
+        [Paragraph("Dossier tie-outs", styles["AuditLabel"]), Paragraph(xml_escape(tieout_txt), styles["AuditValue"])],
+        [Paragraph("Citations &amp; assumptions", styles["AuditLabel"]), Paragraph(xml_escape(cit_txt), styles["AuditValue"])],
+        [Paragraph("Source review status", styles["AuditLabel"]), Paragraph(xml_escape(src_txt), styles["AuditValue"])],
+    ]
+    tbl = Table(rows, colWidths=[label_w, val_w], spaceBefore=0, spaceAfter=8)
+    tbl.setStyle(TableStyle([
+        ("SPAN", (0, 0), (1, 0)),
+        ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.2, tone_color),
+        *_pad(3.5, 3.5, 8, 8, 0, 0),
+        *_pad(2.5, 2.5, 8, 8, 1, -1),
+        ("BACKGROUND", (0, 1), (-1, 1), WHITE),
+        ("BACKGROUND", (0, 2), (-1, 2), TABLE_STRIPE),
+        ("BACKGROUND", (0, 3), (-1, 3), WHITE),
+        ("BACKGROUND", (0, 4), (-1, 4), TABLE_STRIPE),
+        ("LINEBELOW", (0, 1), (-1, -2), 0.35, BORDER_GRAY),
+        ("LINEBEFORE", (0, 1), (0, -1), 3.0, tone_color),
+        ("BOX", (0, 0), (-1, -1), 0.6, BORDER_GRAY),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    return tbl
+
+
+def _build_draft_notice_box(styles: StyleSheet1) -> Table:
+    note_xml = (
+        "<b>Build status:</b> Draft build (not audit-bound; pass --release --audit-json to bind verified audit)"
+    )
+    box = Table([[Paragraph(note_xml, styles["DraftBuildNote"])]], colWidths=[USABLE_WIDTH], spaceBefore=0, spaceAfter=8)
+    box.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), LIGHT_TINT),
+        ("LINEBEFORE", (0, 0), (0, -1), 2.5, SLATE),
+        ("BOX", (0, 0), (-1, -1), 0.5, BORDER_GRAY),
+        *_pad(4.0, 4.0, 10, 10),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    return box
+
+
 def _build_masthead(
     styles: StyleSheet1, *, company_display: str, subtitle: str | None,
     jurisdiction: str | None, archetype: str | None, as_of_date: str | None,
+    audit_summary: Mapping[str, Any] | None = None,
+    is_release: bool = False,
 ) -> list[Flowable]:
     hero: list[Flowable] = [
         Paragraph("FOUNDER &amp; CEO OPERATING ANATOMY BRIEFING", styles["MastheadEyebrow"]),
@@ -704,7 +1125,7 @@ def _build_masthead(
         [hero],
         [Paragraph(format_inline_md("   |   ".join(meta)), styles["MastheadMeta"])],
         [Paragraph(xml_escape(EPISTEMIC_BADGE_TEXT), styles["EpistemicBadge"])],
-    ], colWidths=[USABLE_WIDTH], spaceBefore=0, spaceAfter=10)
+    ], colWidths=[USABLE_WIDTH], spaceBefore=0, spaceAfter=8 if audit_summary is not None else 10)
     banner.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (0, 0), NAVY), *_pad(12, 11, 13, 13, 0, 0, 0),
         ("BACKGROUND", (0, 1), (0, 1), LIGHT_TINT), *_pad(6, 6, 13, 13, 1, 1, 0),
@@ -713,6 +1134,8 @@ def _build_masthead(
         ("LINEBEFORE", (0, 2), (0, 2), 3.0, AMBER_BORDER),
         ("BOX", (0, 0), (-1, -1), 0.6, BORDER_GRAY), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
+    if audit_summary is not None:
+        return [banner, _build_audit_summary_box(styles, audit_summary, is_release=is_release)]
     return [banner]
 
 
@@ -727,8 +1150,10 @@ def _build_title_page_and_index(
     toc_entries: list[tuple[str, str]],
     section_pages: dict[str, int] | None,
     source_count: int,
+    audit_summary: Mapping[str, Any] | None = None,
+    is_release: bool = False,
 ) -> list[Flowable]:
-    """Build dedicated Page 1 executive cover page with clickable Index and verified page numbers."""
+    has_audit = audit_summary is not None
     cover_sub = subtitle or "Institutional Operating, Financial, Competitive, and Governance Manual"
     hero: list[Flowable] = [
         Paragraph("FOUNDER &amp; CEO OPERATING ANATOMY DOSSIER", styles["CoverEyebrow"]),
@@ -753,15 +1178,24 @@ def _build_title_page_and_index(
         [hero],
         [Paragraph(format_inline_md("   |   ".join(meta), link_citations=False), styles["CoverMeta"])],
         [scope_cell],
-    ], colWidths=[USABLE_WIDTH], spaceBefore=0, spaceAfter=14)
+    ], colWidths=[USABLE_WIDTH], spaceBefore=0, spaceAfter=8)
+    hero_pad = (14, 13) if has_audit else (20, 18)
+    meta_pad = (6, 6) if has_audit else (8, 8)
+    scope_pad = (5.5, 5.5) if has_audit else (7, 7)
     cover_card.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (0, 0), NAVY), *_pad(20, 18, 16, 16, 0, 0, 0),
-        ("BACKGROUND", (0, 1), (0, 1), LIGHT_TINT), *_pad(8, 8, 16, 16, 1, 1, 0),
+        ("BACKGROUND", (0, 0), (0, 0), NAVY), *_pad(hero_pad[0], hero_pad[1], 16, 16, 0, 0, 0),
+        ("BACKGROUND", (0, 1), (0, 1), LIGHT_TINT), *_pad(meta_pad[0], meta_pad[1], 16, 16, 1, 1, 0),
         ("LINEABOVE", (0, 1), (0, 1), 2.5, TEAL),
-        ("BACKGROUND", (0, 2), (0, 2), AMBER_BG), *_pad(7, 7, 13, 13, 2, 2, 0),
+        ("BACKGROUND", (0, 2), (0, 2), AMBER_BG), *_pad(scope_pad[0], scope_pad[1], 13, 13, 2, 2, 0),
         ("LINEBEFORE", (0, 2), (0, 2), 3.5, AMBER_BORDER),
         ("BOX", (0, 0), (-1, -1), 0.7, BORDER_GRAY), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
+
+    status_box = (
+        _build_audit_summary_box(styles, audit_summary, is_release=is_release)
+        if audit_summary is not None
+        else _build_draft_notice_box(styles)
+    )
 
     summary_parts = [f"{len(toc_entries)} Sections"]
     if source_count > 0:
@@ -773,10 +1207,10 @@ def _build_title_page_and_index(
         ]],
         colWidths=[USABLE_WIDTH * 0.55, USABLE_WIDTH * 0.45],
         spaceBefore=0,
-        spaceAfter=5,
+        spaceAfter=4 if has_audit else 5,
     )
     idx_hdr.setStyle(TableStyle([
-        *_pad(0, 4, 0, 0),
+        *_pad(0, 3.5 if has_audit else 4, 0, 0),
         ("LINEBELOW", (0, 0), (-1, 0), 1.5, TEAL),
         ("VALIGN", (0, 0), (-1, 0), "BOTTOM"),
     ]))
@@ -803,19 +1237,22 @@ def _build_title_page_and_index(
             Paragraph(page_xml, styles["TocPage"]),
         ])
 
-    pad_v = 5.2 if len(toc_entries) <= 13 else (4.1 if len(toc_entries) <= 17 else 3.0)
+    if has_audit:
+        pad_v = 3.8 if len(toc_entries) <= 13 else (3.0 if len(toc_entries) <= 16 else 2.2)
+    else:
+        pad_v = 4.6 if len(toc_entries) <= 13 else (3.6 if len(toc_entries) <= 16 else 2.8)
     toc_tbl = Table(
         toc_rows,
         colWidths=[USABLE_WIDTH - page_col_w, page_col_w],
         repeatRows=1,
         splitByRow=1,
         spaceBefore=0,
-        spaceAfter=12,
+        spaceAfter=8 if has_audit else 10,
     )
     toc_tbl.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), NAVY),
         ("LINEBELOW", (0, 0), (-1, 0), 1.2, TEAL),
-        *_pad(5.0, 5.0, 9, 9, 0, 0),
+        *_pad(4.2 if has_audit else 5.0, 4.2 if has_audit else 5.0, 9, 9, 0, 0),
         *_pad(pad_v, pad_v, 9, 9, 1, -1),
         ("LINEBELOW", (0, 1), (-1, -2), 0.4, BORDER_GRAY),
         ("BOX", (0, 0), (-1, -1), 0.6, BORDER_GRAY),
@@ -835,9 +1272,9 @@ def _build_title_page_and_index(
         ("BACKGROUND", (0, 0), (-1, -1), TABLE_STRIPE),
         ("LINEBEFORE", (0, 0), (0, -1), 2.5, TEAL),
         ("BOX", (0, 0), (-1, -1), 0.5, BORDER_GRAY),
-        *_pad(6, 6, 10, 10),
+        *_pad(5.0 if has_audit else 5.5, 5.0 if has_audit else 5.5, 10, 10),
     ]))
-    return [cover_card, idx_hdr, toc_tbl, nav_box, PageBreak()]
+    return [cover_card, status_box, idx_hdr, toc_tbl, nav_box, PageBreak()]
 
 
 def _compile_heading(
@@ -854,15 +1291,19 @@ def _compile_heading(
         return [p, HRFlowable(width="100%", thickness=1.0, color=TEAL, spaceBefore=0, spaceAfter=6)]
     if block.level == 2:
         sb = 0 if first_after_cover else 14
-        tbl = Table([[Paragraph(fmt, styles["H2Banner"])]], colWidths=[USABLE_WIDTH], spaceBefore=sb, spaceAfter=6)
+        tbl = _AnchoredTable(
+            [[Paragraph(fmt, styles["H2Banner"])]],
+            colWidths=[USABLE_WIDTH],
+            spaceBefore=sb,
+            spaceAfter=6,
+            toc_anchor=anchor,
+            toc_title=_strip_md_plain(block.text) if anchor else None,
+        )
         tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (0, 0), TABLE_STRIPE), ("LINEBEFORE", (0, 0), (0, 0), 3.2, TEAL),
             ("LINEBELOW", (0, 0), (0, 0), 1.0, NAVY), *_pad(5.5, 5.5, 9, 8, 0, 0, 0), ("VALIGN", (0, 0), (0, 0), "MIDDLE"),
         ]))
         tbl.keepWithNext = True
-        if anchor:
-            tbl._toc_anchor = anchor  # type: ignore[attr-defined]
-            tbl._toc_title = _strip_md_plain(block.text)  # type: ignore[attr-defined]
         txt = block.text.strip()
         if not first_after_cover and (re.match(r"^pillar\s+\d+", txt, re.I) or _SOURCES_HEADING_RE.match(txt)):
             return [CondPageBreak(2.6 * inch), tbl]
@@ -1083,6 +1524,8 @@ def _assemble_story(
     toc_entries: list[tuple[str, str]],
     section_pages: dict[str, int] | None,
     active_source_ids: set[int],
+    audit_summary: Mapping[str, Any] | None = None,
+    is_release: bool = False,
 ) -> list[Flowable]:
     if has_title_page:
         story: list[Flowable] = _build_title_page_and_index(
@@ -1095,6 +1538,8 @@ def _assemble_story(
             toc_entries=toc_entries,
             section_pages=section_pages,
             source_count=len(active_source_ids),
+            audit_summary=audit_summary,
+            is_release=is_release,
         )
     else:
         story = _build_masthead(
@@ -1104,6 +1549,8 @@ def _assemble_story(
             jurisdiction=jurisdiction,
             archetype=archetype,
             as_of_date=as_of_date,
+            audit_summary=audit_summary,
+            is_release=is_release,
         )
 
     body_blocks = blocks[1:] if suppress_h1 else blocks
@@ -1162,6 +1609,8 @@ def markdown_to_pdf_bytes(
     allow_missing_images: bool = False,
     include_title_page: bool | None = None,
     auto_number_citations: bool = True,
+    audit_summary: Mapping[str, Any] | None = None,
+    is_release: bool = False,
 ) -> tuple[bytes, int]:
     """Compile Markdown into an institutional ReportLab PDF buffer and return (pdf_bytes, page_count)."""
     effective_md = convert_verbose_citations_to_numbered(markdown_text) if auto_number_citations else markdown_text
@@ -1195,6 +1644,8 @@ def markdown_to_pdf_bytes(
             toc_entries=toc_entries,
             section_pages=section_pages,
             active_source_ids=active_source_ids,
+            audit_summary=audit_summary,
+            is_release=is_release,
         )
         buf = io.BytesIO()
         doc = _IndexedDocTemplate(
@@ -1244,18 +1695,46 @@ def render_markdown_to_pdf(
     allow_missing_images: bool = False,
     include_title_page: bool | None = None,
     auto_number_citations: bool = True,
+    audit_summary: Mapping[str, Any] | None = None,
+    audit_json_path: Path | str | None = None,
+    is_release: bool = False,
+    anatomy_path: Path | str | None = None,
+    evidence_map_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Read Markdown from disk, compile institutional PDF, write atomically, and return metadata."""
+    """Read Markdown from disk, enforce optional audit/release gates, compile PDF, write atomically, and return metadata."""
     in_path, out_path = Path(md_path), Path(pdf_path)
     if not in_path.is_file():
         raise FileNotFoundError(f"Markdown input file not found: {in_path}")
     eff_base = Path(base_dir) if base_dir is not None else in_path.resolve().parent
+    md_bytes = in_path.read_bytes()
+
+    effective_audit: Mapping[str, Any] | None = audit_summary
+    if audit_json_path is not None:
+        if is_release:
+            effective_audit = verify_audit_release_gate(
+                in_path,
+                audit_json_path,
+                base_dir=eff_base,
+                anatomy_path=anatomy_path,
+                evidence_map_path=evidence_map_path,
+                md_bytes=md_bytes,
+            )
+        else:
+            effective_audit = verify_audit_markdown_binding(
+                in_path,
+                audit_json_path,
+                md_bytes=md_bytes,
+            )
+    elif is_release and audit_summary is None:
+        raise ValueError("Release gate blocked: release mode requires audit_json_path.")
+
     pdf_bytes, page_count = markdown_to_pdf_bytes(
-        in_path.read_text(encoding="utf-8"),
+        md_bytes.decode("utf-8"),
         company_name=company_name, ticker=ticker, subtitle=subtitle,
         jurisdiction=jurisdiction, archetype=archetype, as_of_date=as_of_date,
         base_dir=eff_base, allow_missing_images=allow_missing_images,
         include_title_page=include_title_page, auto_number_citations=auto_number_citations,
+        audit_summary=effective_audit, is_release=is_release,
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.parent / f".{out_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
@@ -1268,4 +1747,5 @@ def render_markdown_to_pdf(
         "input_path": str(in_path), "output_path": str(out_path), "pages": page_count, "bytes": len(pdf_bytes),
         "company_name": company_name, "ticker": ticker, "jurisdiction": jurisdiction,
         "archetype": archetype, "as_of_date": as_of_date,
+        "is_release": is_release, "audit_bound": effective_audit is not None,
     }

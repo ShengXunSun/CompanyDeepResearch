@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CLI wrapper for compiling a company-deep-research v2 Markdown report to institutional PDF."""
+"""CLI wrapper for compiling a company-deep-research Markdown report to institutional PDF."""
 
 from __future__ import annotations
 
@@ -45,7 +45,30 @@ def main(argv: list[str] | None = None) -> int:
         "--no-auto-number-citations", action="store_true", default=False,
         help="Keep verbose inline [Source] brackets as-is instead of auto-converting to numbered [1] citations + Sources.",
     )
+    parser.add_argument(
+        "--audit-json", dest="audit_json", type=Path, default=None,
+        help="Path to audit_report.json to verify against Markdown SHA-256 and bind the integrity summary onto Page 1.",
+    )
+    parser.add_argument(
+        "--release", action="store_true", default=False,
+        help="Enforce strict release gate (requires --audit-json with 0 errors and exact SHA-256 matches for Markdown, dossier, evidence map, and charts).",
+    )
+    parser.add_argument(
+        "--anatomy", type=Path, default=None,
+        help="Optional path override for company_anatomy.json during --release hash verification.",
+    )
+    parser.add_argument(
+        "--evidence-map", dest="evidence_map", type=Path, default=None,
+        help="Optional path override for claim_evidence.json during --release hash verification.",
+    )
     args = parser.parse_args(argv)
+
+    if args.release and args.audit_json is None:
+        print(
+            "Error: --release requires --audit-json pointing to a passing audit_report.json.",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         meta = render_markdown_to_pdf(
@@ -61,12 +84,17 @@ def main(argv: list[str] | None = None) -> int:
             allow_missing_images=args.allow_missing_images,
             include_title_page=False if args.no_title_page else None,
             auto_number_citations=not args.no_auto_number_citations,
+            audit_json_path=args.audit_json,
+            is_release=args.release,
+            anatomy_path=args.anatomy,
+            evidence_map_path=args.evidence_map,
         )
     except Exception as exc:
         print(f"Error rendering PDF: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Rendered {meta['pages']} pages ({meta['bytes']} bytes) -> {meta['output_path']}")
+    mode_tag = " [release gate verified]" if args.release else (" [audit-bound draft]" if args.audit_json else "")
+    print(f"Rendered {meta['pages']} pages ({meta['bytes']} bytes){mode_tag} -> {meta['output_path']}")
     return 0
 
 
