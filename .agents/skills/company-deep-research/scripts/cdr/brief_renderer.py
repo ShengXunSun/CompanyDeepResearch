@@ -517,15 +517,23 @@ def render_financial_tables_markdown(anatomy: CompanyAnatomy) -> str:
                 "EBIT:ebit:n,EBIT%:ebit_margin:p,NI:net_income:n,CFO:cfo:n,CapEx:capex:n,"
                 "FCF:statement_fcf:n,FCF-SBC:true_fcf_ex_sbc:n,Cash:cash:n,Debt:total_debt:n",
             ),
-            "### 3B. ROIC & Working Capital\n",
+            "### 3B. ROIC & Working Capital (Calculated Assumptions Disclosed)\n",
             (
                 f"- Total-Cap ROIC: Avg {_fmt(rg('avg_roic'), 'p')} | Med {_fmt(rg('median_roic'), 'p')} | "
                 f"Lat {_fmt(rg('latest_roic'), 'p')} | R&D-Adj {_fmt(rg('latest_roic_intangible_adj'), 'p')} | "
-                f"Operating ROIC (ex-LT Inv.): Med {_fmt(rg('median_roic_operating'), 'p')} | Lat {_fmt(rg('latest_roic_operating'), 'p')}\n"
+                f"Operating ROIC (ex-LT Inv.): Med {_fmt(rg('median_roic_operating'), 'p')} | Lat {_fmt(rg('latest_roic_operating'), 'p')}"
+            ),
+            (
+                f"- Calculated inputs (separate from filing-reported amounts): Operating Cash estimated at 2.0% of revenue; "
+                f"NOPAT tax rate uses reported effective tax bounded to 0%-45% (21.0% fallback when unavailable). "
+                f"Latest tax used {_fmt(rg('latest_roic_tax_rate_used'), 'p')} (`{rg('latest_roic_tax_rate_basis') or 'unknown'}`); "
+                f"21% fallback years: {', '.join((rg('assumptions') or {}).get('fallback_21pct_years') or []) or 'none'}; "
+                f"clamped years: {', '.join((rg('assumptions') or {}).get('clamped_tax_years') or []) or 'none'}.\n"
             ),
             g(
                 ann,
-                "FY:fy_label:s,NOPAT:nopat:n,InvCap:invested_capital:n,OpIC:operating_invested_capital:n,"
+                "FY:fy_label:s,EffTax:effective_tax_rate:p,TaxUsed:roic_tax_rate_used:p,TaxBasis:roic_tax_rate_basis:s,"
+                "OpCash(2%Est):operating_cash:n,NOPAT:nopat:n,InvCap:invested_capital:n,OpIC:operating_invested_capital:n,"
                 "TotROIC:roic:p,OpROIC:roic_operating:p,R&D-Adj:roic_intangible_adj:p,DSO:dso:d,DIO:dio:d,DPO:dpo:d,CCC:ccc:d,PP&E:ppe_turns:x",
             ),
             f"### 3C. QoE & Capital Allocation ({cg('years_covered') or len(ann)}Y)\n",
@@ -545,6 +553,63 @@ def render_financial_tables_markdown(anatomy: CompanyAnatomy) -> str:
                 ["Period", "Type", "Subject", "Detail", "Prov"],
                 [[d.period, d.drift_type, d.subject, d.detail, d.prov_id or "-"] for d in a.drift_events],
                 [":---"] * 5,
+            ),
+        ]
+
+    assump_rows: list[list[str]] = []
+    rt_assump = (a.roic_tree or {}).get("assumptions") if isinstance(a.roic_tree, dict) else None
+    if isinstance(rt_assump, dict):
+        assump_rows.append([
+            "Required operating cash",
+            "2.0% of revenue heuristic (not filing-reported)",
+            "All annual ROIC rows",
+            "Affects excess cash, Invested Capital, and ROIC",
+        ])
+        fb_yrs = ", ".join(rt_assump.get("fallback_21pct_years") or []) or "none"
+        cl_yrs = ", ".join(rt_assump.get("clamped_tax_years") or []) or "none"
+        assump_rows.append([
+            "NOPAT tax rate rule",
+            "Effective tax bounded 0%-45%; 21.0% fallback when missing",
+            f"Fallback: {fb_yrs}; Clamped: {cl_yrs}",
+            "Affects NOPAT and ROIC",
+        ])
+        ml_yrs = ", ".join(rt_assump.get("missing_lt_investments_years") or []) or "none"
+        assump_rows.append([
+            "Missing long-term investments",
+            "Treated as zero when untagged in source feed",
+            ml_yrs,
+            "Sets Operating IC equal to Total Invested Capital in affected years",
+        ])
+        if (a.roic_tree or {}).get("latest_roic_intangible_adj") is not None:
+            assump_rows.append([
+                "R&D capitalization sensitivity",
+                "3-year straight-line R&D amortization schedule",
+                "Trailing 3-year R&D window",
+                "Produces R&D-adjusted ROIC sensitivity only",
+            ])
+    if a.ltm_summary:
+        assump_rows.append([
+            "LTM normalization",
+            str(a.ltm_summary.get("ltm_method") or "derived"),
+            str(a.ltm_summary.get("as_of") or "-"),
+            str(a.ltm_summary.get("provenance_formula") or "Derived trailing 12-month flows"),
+        ])
+    fr_pb = (a.financial_ratios or {}).get("peer_benchmarks") if isinstance(a.financial_ratios, dict) else None
+    if isinstance(fr_pb, dict) and fr_pb.get("metrics"):
+        fy_fb = [str(m.get("label") or m.get("metric")) for m in fr_pb["metrics"] if isinstance(m, dict) and m.get("target_is_fy_fallback")]
+        assump_rows.append([
+            "Peer FX and FY fallbacks",
+            "IAS 21 period-average FX; '*' denotes audited FY fallback",
+            f"Target FY fallbacks: {', '.join(fy_fb) or 'none'}",
+            "Separates FX-adjusted growth and mixed-period peer ratios",
+        ])
+    if assump_rows:
+        out += [
+            "## 8. Assumptions & Adjustments Register\n",
+            _tbl(
+                ["Assumption or adjustment", "Rule or heuristic", "Scope / affected years", "Analytical effect"],
+                assump_rows,
+                [":---"] * 4,
             ),
         ]
     return "\n".join(out).rstrip() + "\n"

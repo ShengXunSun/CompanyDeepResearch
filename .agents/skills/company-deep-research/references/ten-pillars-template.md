@@ -14,6 +14,20 @@ Use this exact heading hierarchy when drafting `ceo_company_report.md`. Every he
 > [!IMPORTANT]
 > Scope boundary: This report covers verifiable historical facts (Zone A), attributed management commitments (Zone B), and observable structural mechanics (Zone C). This report excludes forward financial projections, DCF valuation models, price targets, and Buy, Hold, or Sell investment recommendations. Zone D is strictly excluded.
 
+### Data integrity and evidence quality statement
+
+Populate this table from `audit_report.json["data_integrity_summary"]` and Section `8` (`Assumptions & Adjustments Register`) of `financial_anatomy_tables.md` so skeptical readers see immediately what was verified programmatically versus what requires manual source inspection [3].
+
+| Data quality indicator | Observed result |
+| :--- | :--- |
+| Dossier tie-outs verified (rounding-aware) | <V>/<N> headline metrics tied to `company_anatomy.json` (issuer, metric, period, currency) |
+| Unresolved tie-out discrepancies or missing | <K> (`0` required for clean pass) |
+| Quantitative paragraphs with inline citation | <C>/<T> paragraphs carry numbered `[N]` links to `## Sources` |
+| Assumption-dependent calculations | <A> items (see Assumptions & Adjustments Register in Pillar 3 / Section `8`) |
+| Unsupported causal-inference flags | <U> (causal inferences require filing attribution or alternative explanations) |
+| Zone-D forecast or valuation violations | `0` |
+| Semantic source verification | <`claim_evidence.json` validated (`M` claims mapped) OR manual filing verification required> |
+
 | Dimension | Verified fact |
 | :--- | :--- |
 | Legal entity and ticker | <Legal Name> (<TICKER>, <Exchange>) [Source, Period] |
@@ -34,7 +48,15 @@ Use this exact heading hierarchy when drafting `ceo_company_report.md`. Every he
 
 **Helmer 7 Powers summary.** List only powers supported by both a quantifiable cash-flow benefit and a structural barrier, stating the observed historical stage (Origination, Takeoff, or Stability) [Source, Period].
 
-**Top three public-data blind spots.** Name the three highest-impact operational facts public filings cannot observe, such as unredacted customer pricing, private cohort churn, or skipped Tier-A and Tier-C registries [coverage_manifest.json, <YYYY-MM-DD>].
+**Top three public-data blind spots.** Name the three highest-impact operational facts public filings cannot observe, such as unredacted customer pricing, private cohort churn, or skipped Tier-A and Tier-C registries [3].
+
+### Five-year business timeline: what changed and why
+
+Select 3 to 5 dated events over the past five years that changed how the company earns money or deploys capital (major product pivots, acquisitions, pricing changes, or capital raises). Link each event to a later filing disclosure, separate management's explanation from filing-quantified effects, and state what remains unclear. For acquisitions, record closing date, purchase price, acquired revenue if disclosed, and segment-definition changes. Cross-reference Pillar 8 (capital allocation and dilution) and Pillar 9 (credibility stagger) instead of repeating those tables here [1, 2].
+
+| Date | Decision or event | Observed change | Evidence | What remains unclear |
+| :--- | :--- | :--- | :--- | :--- |
+| <YYYY-MM> | <Acquisition, product launch, pricing shift, or financing> | <Quantified shift in revenue mix, margin, CapEx, or segment structure> | [1, 2] | <Unreported cohort, stand-alone acquired profit, or undisclosed terms> |
 
 ## Pillar 1: Origin, legal architecture, and physical footprint
 
@@ -82,6 +104,14 @@ Map `company_anatomy.json["asset_anatomy"]` into granular current-asset tiers, i
 - Pricing architecture and gross-to-net waterfall (list price, rebates, discounts, incentives, take rate) plus go-to-market channel split [Official Pricing Page; Form 10-K, Item 1 and Item 7].
 - Observable user and developer signals (CFPB complaints, Apple App Store ratings, Hacker News, StackOverflow) with explicit selection-bias and entity-resolution caveats [CFPB; App Store; HN Algolia; StackOverflow]. Place Figure 4 (`charts/04_geographic_distribution.png`) here instead of Pillar 4 when regional customer demand and revenue mix lead the geographic analysis [Form 10-K, FY<YYYY>, Segment Note].
 
+### How one sale becomes cash (order-to-cash walkthrough)
+
+Walk through one unit or contract of the primary product from customer order to cash collection using the revenue-recognition note (`ASC 606` or `IFRS 15`) and disclosed payment terms. Identify who pays, who delivers, when revenue is recognized, who carries inventory or refund risk, and when cash arrives. Leave private unit costs explicitly marked unknown [1, 2].
+
+| Buyer | Contract terms | Delivery | Revenue recognition | Cash collection |
+| :--- | :--- | :--- | :--- | :--- |
+| <Enterprise, distributor, or consumer> | <Upfront prepay, net-30/60, rebates, or return rights> | <Direct shipment, cloud provisioning, or channel handoff> | <Point-in-time vs. over-time; deferred revenue float> | <Observed DSO/deferred cash timing; private unit cost unknown> [1, 2] |
+
 ## Pillar 3: Revenue engine, cost structure, ROIC tree, and cash conversion
 
 - Embed the multi-year historical tables from `financial_anatomy_tables.md` with explicit unit headers such as `($ in millions)` and fiscal year columns (`FY2021` to `FY2025`) [SEC XBRL CompanyFacts; Form 10-K, Item 8].
@@ -126,7 +156,18 @@ Summarize every `drift_events` entry from bitemporal ingestion in `company_anato
 | :--- | :--- | :--- | :--- | :--- |
 | <Period> | <restatement or taxonomy_switch> | <Metric or segment> | <Observed delta or taxonomy transition> | <prov_id> [company_anatomy.json] |
 
-- Mauboussin and McKinsey historical ROIC tree: decompose `ROIC = NOPAT / Invested Capital` into NOPAT margin (gross margin, R&D %, SG&A %, cash tax rate) multiplied by invested capital turnover (working capital days, PP&E turns, acquired intangibles). Add the 3-year R&D-capitalized adjusted ROIC sensitivity (`roic_intangible_adj`) when R&D or capitalized sales commissions are material [Form 10-K, FY<YYYY>, Item 8; company_anatomy.json].
+- Mauboussin and McKinsey historical ROIC tree: decompose `ROIC = NOPAT / Invested Capital` into NOPAT margin (gross margin, R&D %, SG&A %, cash tax rate) multiplied by invested capital turnover (working capital days, PP&E turns, acquired intangibles). Label calculated figures and analyst assumptions separately from filing-reported amounts, disclosing the exact tax rate used (`reported_effective_tax`, `clamped_0_45pct`, or `fallback_21pct`), any years where missing `long_term_investments` were treated as zero, and the `2% of revenue` operating cash heuristic from Sections `3B` and `8` (`Assumptions & Adjustments Register`) of `financial_anatomy_tables.md`. Identify unexplained historical variances explicitly instead of inventing a driver by default, and list alternative explanations whenever making a historical causal inference. Add the 3-year R&D-capitalized adjusted ROIC sensitivity (`roic_intangible_adj`) when R&D or capitalized sales commissions are material [1, 3].
+
+### Assumptions and adjustments register
+
+Copy active analytical heuristics from Section `8` of `financial_anatomy_tables.md` so readers separate filing-reported amounts from calculated assumptions [3].
+
+| Assumption or adjustment | Rule or heuristic | Affected years or metrics | Analytical impact |
+| :--- | :--- | :--- | :--- |
+| Required operating cash | `2.0%` of revenue heuristic (not filing-reported) | All annual ROIC rows | Shifts excess cash, Invested Capital, and ROIC |
+| NOPAT tax rate rule | Effective tax bounded `0%-45%`; `21.0%` fallback when missing | <Fallback / clamped years or none> | Shifts NOPAT and ROIC |
+| Missing long-term investments | Treated as zero when untagged | <Affected years or none> | Sets Operating IC equal to Total Invested Capital |
+| R&D capitalization / FX / FY fallbacks | 3-year straight-line R&D; IAS 21 FX; `*` FY fallbacks | <Affected series> | Separates calculated sensitivity from reported GAAP/IFRS |
 - Quality of Earnings (QoE) and cash conversion: `CFO / EBITDA`, `Statement FCF`, `True FCF ex-SBC`, trailing working-capital peg (DSO, DIO, DPO, CCC, deferred revenue float), capitalized software trends, and GAAP versus non-GAAP add-back gaps [Form 10-K, FY<YYYY>, Item 7 and Item 8].
 
 ![Figure 2: Cash flow conversion and ROIC value-driver trends (Source: Annual Filings; company_anatomy.json)](charts/02_roic_cash_and_capital.png)
@@ -140,6 +181,14 @@ Summarize every `drift_events` entry from bitemporal ingestion in `company_anato
 ![Figure 4: Geographic market share and operating distribution (Source: Annual Report; Segment Filings)](charts/04_geographic_distribution.png)
 
 - Operational resilience and compliance: Reg S-K Item 106 or Form 20-F Item 16K cybersecurity governance, Form 8-K Item 1.05 incidents, EPA ECHO enforcement, DOL OSHA inspections, NHTSA recalls, openFDA quality actions, and public Statuspage incident history [Item 1C or 16K; EPA ECHO; Statuspage].
+
+### Response under pressure (optional when documented disruption exists)
+
+Select one documented historical disruption (such as a product recall, supplier interruption, asset freeze, or major outage). Record the exposed operation, duration, disclosed financial cost, management response, and last confirmed status, citing both the initial notice and a follow-up filing. If the company stopped reporting on the issue, state that explicitly because silence does not establish recovery [1, 2].
+
+| Event | Exposure | Measured impact | Response | Last confirmed status |
+| :--- | :--- | :--- | :--- | :--- |
+| <Dated recall, outage, or supply shock> | <Affected plant, region, or revenue line> | <Disclosed cost, volume loss, or downtime; state if undisclosed> | <Operational fix or settlement cited to filing> | <Confirmed resolved or still open; note if follow-up stopped> [1, 2] |
 
 ## Pillar 5: Industry structure, competitive battlefield, and moat mechanics
 
@@ -326,6 +375,8 @@ Align 3 to 5 historical fiscal years of management's initial disclosed targets (
 ```
 
 ## PDF layout and auditor-compatibility rules
+
+Editorial rule for every section: report what happened, who said it, what the evidence supports, and what remains unknown. Separate filing-reported amounts from calculated assumptions, and identify unexplained historical variances rather than inventing causes by default.
 
 Follow these exact rules so `scripts/audit_report.py` passes with zero errors and zero warnings and `scripts/render_pdf.py` produces clean pagination:
 

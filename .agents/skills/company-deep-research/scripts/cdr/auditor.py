@@ -31,6 +31,7 @@ class AuditResult(CdrModel):
     checked_pillars: list[int] = []
     numeric_tieouts: list[Row] = []
     ais_summary: Row = {}
+    data_integrity_summary: Row = {}
     missing_blind_spots: list[str] = []
     embedded_charts: list[Row] = []
     findings: list[AuditFinding] = []
@@ -74,6 +75,20 @@ _WATCHPOINT_KW_RE = _ws(r"\b(?:watchpoints?|monitoring triggers?|cfo triggers?|e
 _WATCHPOINT_NUM_RE = _ci(r"(?:>=|<=|[<>]\s*\d|\b(?:above|below|exceeds?|falls?\s+below|rebounds?\s+above|drops?\s+below)\s+(?:[A-Z]{2,3}\s*)?[\d$£€¥])")
 _TREND_EVAL_KW_RE = _ws(r"\b(?:driven by|compression|inflect(?:ed|ing|ion)|operating leverage|volatile|volatility|deteriorat(?:ed|ing)|improv(?:ed|ing)|healthy|weakening|structurally benign|basis break)\b")
 _SOFT_FORECAST_RE = _ws(r"\b(?:once\s+[a-z0-9/\-\s]{2,32}\s+normalizes?|as\s+(?:newly\s+commissioned\s+)?factories\s+ramp|will\s+(?:rebound|recover|stabilize|improve|normalize)\s+(?:in|by|over)|expected\s+(?:h[12]|q[1-4]|fy\d\d)\s+(?:recovery|rebound))\b")
+_UNATTRIBUTED_CAUSAL_SPEC_RE = _ws(
+    r"\b(?:customers?\s+(?:switched|fled|abandoned|defected)\b.{0,45}\bbecause\b"
+    r"|because\s+of\s+(?:poor|weak|inferior|bad|failing)\s+(?:innovation|execution|strategy|leadership|products?)"
+    r"|proving\s+(?:that\s+)?management\b)"
+)
+_PRIMARY_DRIVER_RE = _ws(r"\b(?:primarily|mainly|largely)\s+(?:driven|caused)\s+by\b")
+_ATTRIB_SPEAKER_RE = _ws(r"\b(?:management|the\s+company|filings?|item\s+7|note\s+\d+|per\s+the|disclosed|attributed|stated|reported)\b")
+_VALID_EVIDENCE_CLASSES = frozenset({
+    "reported_fact",
+    "derived_calculation",
+    "management_attributed",
+    "assumption_dependent",
+    "historical_causal_inference",
+})
 _CORP_SUFFIX_RE = _ci(r",?\s*\b(?:inc\.?|corp\.?|corporation|company|co\.?|ltd\.?|limited|plc|nv|sa|ag|se|holdings?)\b\.?$")
 _WEAK_METRIC_PATS: dict[str, re.Pattern[str]] = {
     "roic_operating": _ci(r"\b(?:operating\s+roic|roic)\b"),
@@ -132,7 +147,7 @@ _CCY = rf"(?:(?:US|HK|CA|AU|SG|NZ|C|A)?[\$€£¥]|(?:{_FX})\s+)"
 _QUANT_RE = _ws(rf"(?:{_CCY}\s*\d[\d,]*(?:\.\d+)?(?:\s*{_SUF})?|(?<![A-Za-z0-9])\d+(?:\.\d+)?\s*(?:%|bps\b|basis points?|percentage points?|\bpp\b))")
 _SUBSEGMENT_QUALIFIER_RE = _ws(r"\b(?:segment|services|cloud|product|geographic|regional|north america|emea|apac|international|domestic|deferred|unearned|recurring|subscription|licensing|advertising|hardware|software|per (?:share|employee|user)|q[1-4]\b|(?:first|second|third|fourth) quarter|(?:three|six|nine) months|half-?year|h[12]\b|ttm|ltm|ytd|(?:trailing|last) twelve months|quarterly|interim)\b")
 _INTERIM_RE = _ci(r"\b(?:q[1-4]|[1-4]q|h[12]|[12]h|6m|9m|ttm|ltm|ytd|quarterly|interim)\b")
-_LTM_RE, _REV_RE, _LATEST_CTX_RE = _ws(r"\b(?:ltm|ttm|(?:trailing|last) twelve months)\b"), _ws(r"\b(?:total |consolidated |net )?revenues?\b|\bnet sales\b"), _ws(r"\b(?:total|consolidated|latest fy|full[- ]year|annual)\b")
+_LTM_RE, _REV_RE, _LATEST_CTX_RE = _ws(r"\b(?:ltm|ttm|(?:trailing|last) twelve months)\b"), _ws(r"\b(?:total |consolidated |net )?revenues?\b(?!\s+retention\b)|\bnet sales\b"), _ws(r"\b(?:total|consolidated|latest fy|full[- ]year|annual)\b")
 
 METRIC_SPECS = tuple(
     (k, lbl, (k, *ks.split()), _ws(p), ua, _ci(f"{_ws(ex).pattern}|{_SUBSEGMENT_QUALIFIER_RE.pattern}") if ex else _SUBSEGMENT_QUALIFIER_RE)
@@ -142,7 +157,7 @@ METRIC_SPECS = tuple(
         ("cfo", "CFO", "operating_cash_flow", r"\bcfo\b|\boperating cash flow\b|\bcash (?:from|provided by) operating activities\b", False, ""),
         ("capex", "CapEx", "capital_expenditures", r"\bcapex\b|\bcapital expenditures?\b|\bpurchases? of (?:property|pp&e)\b", True, ""),
         ("statement_fcf", "FCF", "free_cash_flow fcf", r"\bstatement fcf\b|\bfree cash flow\b|\bfcf\b", False, ""),
-        ("cash", "Cash", "cash_and_equivalents total_cash", r"\bcash (?:and|&) (?:cash equivalents|short-?term investments|marketable securities)\b|\btotal cash\b|\bcash balance\b|^\s*\*?\*?cash\*?\*?\s*$", False, r"\bcash flow\b"),
+        ("cash", "Cash", "cash_and_equivalents total_cash", r"\bcash (?:and|&) (?:cash equivalents|short-?term investments|sti\b|marketable securities)\b|\btotal cash\b|\bcash balance\b|^\s*\*?\*?cash\*?\*?\s*$", False, r"\bcash flow\b"),
         ("total_debt", "Total Debt", "debt total_borrowings", r"\btotal debt\b|\bgross debt\b|\btotal borrowings\b", False, r"\bnet debt\b"),
     )
 )
@@ -189,7 +204,61 @@ _H_RE = _ci(rf"(?<![$€£¥0-9.])\b(h[12]|[12]h|6m|9m)[\s'/_-]*(fy\s*)?(?:(20\d
 _CCY_PRE_RE = _ci(rf"(?:{_FX})\s*$")
 _PROSE_QEND_RE = _ci(r"\b(?:(?:mar(?:ch|\.)?\s+31|jun(?:e|\.)?\s+30|sept?(?:ember|\.)?\s+30|dec(?:ember|\.)?\s+31),?\s+20\d\d|(?:31\s+mar(?:ch|\.)?|30\s+jun(?:e|\.)?|30\s+sept?(?:ember|\.)?|31\s+dec(?:ember|\.)?)\s+20\d\d)\b")
 _FUT_RE = _ws(r"\b(?:matur(?:es?|ity|ities|ing)|due (?:in|on|by)|expir(?:es?|ing|ation)|effective (?:after|on|for|date)|loe\b|loss of exclusivity|sunset|callable|redemption|covenant step|regulatory|ruling|hearing|scheduled)\b")
-_TIE_KEYS = "metric label expected status matched_value raw_match relative_diff_pct line excerpt".split()
+_TIE_KEYS = "metric label expected status matched_value raw_match relative_diff_pct tolerance_pct line citation_present excerpt".split()
+_CCY_HINT_RE = _ci(rf"(?:\b(?P<iso>{_FX})\b|(?P<sym>(?:US|HK|CA|AU|SG|NZ|C|A)?[\$€£¥]))")
+_DIGITS_RE = _re(r"(\d+(?:,\d{3})*(?:\.(\d+))?)")
+
+
+def _norm_ccy_tok(raw: str) -> str:
+    s = (raw or "").strip().upper()
+    if not s:
+        return ""
+    if s in {"$", "US$", "USD"}:
+        return "USD"
+    if s in {"CNY", "RMB"}:
+        return "CNY"
+    if s in {"€", "EUR"}:
+        return "EUR"
+    if s in {"£", "GBP"}:
+        return "GBP"
+    if s in {"HK$", "HKD"}:
+        return "HKD"
+    if s in {"C$", "CA$", "CAD"}:
+        return "CAD"
+    if s in {"A$", "AU$", "AUD"}:
+        return "AUD"
+    if s in {"SG$", "SGD"}:
+        return "SGD"
+    if s in {"NZ$", "NZD"}:
+        return "NZD"
+    if s == "¥":
+        return "JPY_OR_CNY"
+    if s in {"JPY", "CHF"}:
+        return s
+    return ""
+
+
+def _rounding_tolerance(raw_match: str, scale: float, expected: float) -> float:
+    exp_abs = abs(expected)
+    if exp_abs <= 0:
+        return 0.005
+    dm = _DIGITS_RE.search(raw_match)
+    decimals = len(dm.group(2)) if (dm and dm.group(2)) else 0
+    half_ulp = 0.5 * (10.0 ** (-decimals)) * scale
+    half_ulp_rel = half_ulp / exp_abs
+    return min(0.02, max(half_ulp_rel * 1.15, 0.005))
+
+
+def _ccy_compatible(tok_ccy: str, ctx_ccy: str, expected_ccy: str) -> bool:
+    exp = "CNY" if expected_ccy == "RMB" else expected_ccy
+    if not exp:
+        return True
+    eff = tok_ccy or ctx_ccy
+    if not eff:
+        return True
+    if eff == "JPY_OR_CNY":
+        return exp in {"CNY", "JPY"}
+    return eff == exp
 
 
 _dump = lambda o: (r if isinstance(r := fn(mode="python"), dict) else {}) if callable(fn := getattr(o, "model_dump", None)) else (dict(o) if isinstance(o, Mapping) else {})
@@ -259,7 +328,7 @@ def _extract_nums(ln: int, cl: str, raw: str, sc: float | None, in_t: bool = Fal
             continue
         if (mult := _SCALE_MAP[suf] if suf else (sc if in_t and sc is not None else ((sc if sc is not None and base < 1e6 else 1.0) if ccy else (1.0 if "," in rn and base >= 1_000_000 else None)))) is not None:
             v = base * mult
-            out.append((-abs(v) if (m.group("s1") or m.group("s2") or (m.group("po") and m.group("pc"))) else v, m.group(0).strip(), ln, raw.strip()[:180]))
+            out.append((-abs(v) if (m.group("s1") or m.group("s2") or (m.group("po") and m.group("pc"))) else v, m.group(0).strip(), ln, raw.strip()[:180], _norm_ccy_tok(ccy), float(mult)))
     return out
 
 
@@ -310,6 +379,31 @@ def _check_zone_d(doc: _Doc):
     return fs, dirty
 
 
+def _check_issuer_identity(doc: _Doc) -> list[AuditFinding]:
+    ident = _dump(doc.anatomy.get("identity"))
+    tk = str(ident.get("ticker") or "").strip()
+    nm = str(ident.get("company_name") or "").strip()
+    if not tk and not nm:
+        return []
+    body_txt = "\n".join(line for ln, line in doc.body if not doc.in_sources(ln))
+    cands: list[str] = []
+    if tk:
+        cands.append(tk)
+    if nm:
+        cands.append(nm)
+        stem = nm
+        for _ in range(3):
+            nxt = _CORP_SUFFIX_RE.sub("", stem).strip(" ,.")
+            if nxt == stem or not nxt:
+                break
+            stem = nxt
+        if stem and len(stem) >= 3:
+            cands.append(stem)
+    if any(re.search(rf"(?<!\w){re.escape(c)}(?!\w)", body_txt, re.I) for c in dict.fromkeys(cands)):
+        return []
+    return [_issue("ERROR", "ISSUER_IDENTITY_MISMATCH", "Report", f"Report never names dossier issuer '{nm or tk}' ({tk or 'n/a'}).")]
+
+
 def _check_numeric_tieouts(doc: _Doc, periods):
     if not doc.anatomy:
         return [], [], 0, 0, None, None
@@ -317,52 +411,154 @@ def _check_numeric_tieouts(doc: _Doc, periods):
     fyr = str(fyp[1].year) if fyp else None
     fyr_re, yr_re = (_ci(rf"\b(?:fy\s*)?{fyr}\b"), _ci(r"\b(?:fy\s*)?(20\d\d)\b")) if fyr else (None, None)
     q_re = _ci(rf"(?:{re.escape(lq[3])}|{re.escape(lq[1])})" if lq[3] else re.escape(lq[1])) if lq else None
-    clines = [(ln, line, _CIT_RE.sub(" ", line)) for ln, line in doc.body]
-    lnums, tlbl, tint, cmaps = {}, {}, {}, [{}, {}, {}]
-    psc, tsc, in_t, is_i, cidx = None, None, False, False, (None, None, None)
+    exp_ccy = str(_dump(doc.anatomy.get("identity")).get("financial_currency") or "").strip().upper()
+    clines = [(ln, line, _CIT_RE.sub(" ", line)) for ln, line in doc.body if not doc.in_sources(ln)]
+
+    line_cited = {ln for ln, line, _ in clines if _CIT_RE.search(_INLINE_CODE_STRIP_RE.sub(" ", line))}
+    table_groups: list[list[int]] = []
+    cur_tbl: list[int] = []
+    prev_ln = -10
+    for ln, line, _ in clines:
+        s = line.strip()
+        if s.startswith("|") and "|" in s[1:] and (not cur_tbl or ln == prev_ln + 1):
+            cur_tbl.append(ln)
+        else:
+            if cur_tbl:
+                table_groups.append(cur_tbl)
+                cur_tbl = []
+            if s.startswith("|") and "|" in s[1:]:
+                cur_tbl = [ln]
+        prev_ln = ln
+    if cur_tbl:
+        table_groups.append(cur_tbl)
+    cited_lines = set(line_cited)
+    for grp in table_groups:
+        start_ln = grp[0]
+        nearby_cited = any(x in line_cited for x in grp) or any(
+            (start_ln - 3) <= x < start_ln for x in line_cited
+        )
+        if nearby_cited:
+            cited_lines.update(grp)
+
+    tlbl, lccy, tbl_other_fy, tbl_rows, cmaps = {}, {}, set(), set(), [{}, {}, {}]
+    psc, tsc, pccy, tccy, in_t, other_fy_tbl, cidx = None, None, "", "", False, False, (None, None, None)
     for ln, line, cl in clines:
         s = line.strip()
-        is_t, hint = s.startswith("|") and "|" in s[1:], next((m for p, m in _SCALE_HINTS if p.search(s)), None)
+        is_t = s.startswith("|") and "|" in s[1:]
+        hint = next((m for p, m in _SCALE_HINTS if p.search(s)), None)
+        chint = ""
+        if hint is not None and (cm_ccy := _CCY_HINT_RE.search(s)):
+            chint = _norm_ccy_tok(cm_ccy.group("iso") or cm_ccy.group("sym") or "")
         if is_t:
-            cs, tsc = [c.strip() for c in s.strip("|").split("|")], (hint if hint is not None else (tsc if in_t else psc))
+            cs = [c.strip() for c in s.strip("|").split("|")]
+            tsc = hint if hint is not None else (tsc if in_t else psc)
+            tccy = chint if chint else (tccy if in_t else pccy)
             if not in_t:
-                in_t, fyc = True, next((i for i, c in enumerate(cs) if fyr_re and fyr_re.search(c) and not _INTERIM_RE.search(c)), None)
-                is_i = bool(_INTERIM_RE.search(s)) and fyc is None
+                in_t = True
+                fyc = next((i for i, c in enumerate(cs) if fyr_re and fyr_re.search(c) and not _INTERIM_RE.search(c)), None)
+                hdr_years = set(yr_re.findall(s)) if yr_re else set()
+                other_fy_tbl = bool(fyr and hdr_years and fyr not in hdr_years and fyc is None)
                 cidx = (fyc, next((i for i, c in enumerate(cs) if q_re and q_re.search(c)), None), next((i for i, c in enumerate(cs) if _LTM_RE.search(c)), None))
             elif cs and not _re(r"^[\|\s:\-]+$").match(s):
-                tlbl[ln], tint[ln] = cs[0], is_i
+                tlbl[ln], lccy[ln] = cs[0], tccy
+                tbl_rows.add(ln)
+                if other_fy_tbl:
+                    tbl_other_fy.add(ln)
                 for idx, cm in zip(cidx, cmaps):
                     if idx is not None and idx < len(cs) and (ns := _extract_nums(ln, _CIT_RE.sub(" ", cs[idx]), s, tsc, True)):
                         cm[ln] = ns
         else:
-            in_t, is_i, tsc, cidx, psc = False, False, None, (None, None, None), (hint if hint is not None else (None if not s else psc))
-        if p := _extract_nums(ln, cl, line, tsc if is_t else psc, is_t):
-            lnums[ln] = p
+            in_t, other_fy_tbl, tsc, tccy, cidx = False, False, None, "", (None, None, None)
+            psc = hint if hint is not None else (None if not s else psc)
+            pccy = chint if chint else ("" if not s else pccy)
+            lccy[ln] = pccy
 
-    all_n, fs, ties = [n for ns in lnums.values() for n in ns], [], []
-    rec = lambda k, l, e, st, n=None, d=None: ties.append(dict(zip(_TIE_KEYS, (k, l, e, st, n[0] if n else None, n[1] if n else None, round(d * 100, 2) if d is not None else None, n[2] if n else None, n[3] if n else ""))))
+    fs: list[AuditFinding] = _check_issuer_identity(doc)
+    ties: list[Row] = []
+    rec = lambda k, l, e, st, n=None, d=None, tol=None, cit=False: ties.append(
+        dict(
+            zip(
+                _TIE_KEYS,
+                (
+                    k, l, e, st,
+                    n[0] if n else None,
+                    n[1] if n else None,
+                    round(d * 100, 2) if d is not None else None,
+                    round(tol * 100, 2) if tol is not None else None,
+                    n[2] if n else None,
+                    cit if n else False,
+                    n[3] if n else "",
+                ),
+            )
+        )
+    )
 
     def _match(k, lbl, exp, ua, cm, lre, dre=None, cre=None, sup=False):
         bok, cands = None, []
-        for ln, _, cl in clines:
-            ltxt, nums = (tlbl.get(ln, cl) if dre else cl), (cm.get(ln) or lnums.get(ln))
-            if not nums or not lre.search(ltxt) or (cre and ln not in cm and not cre.search(cl)) or (dre and (dre.search(ltxt) or (tint.get(ln) and ln not in cm))):
+        for ln, raw_line, cl in clines:
+            in_col = ln in cm
+            ctx_ccy = lccy.get(ln, "")
+            has_cit = ln in cited_lines
+            if in_col:
+                ltxt = tlbl.get(ln, cl)
+                if not lre.search(ltxt) or (dre and dre.search(ltxt)):
+                    continue
+                nums = [n for n in cm[ln] if _ccy_compatible(n[4], ctx_ccy, exp_ccy)]
+                if not nums:
+                    continue
+                b, d = min(((n, _rdiff(n[0], exp, ua)) for n in nums), key=lambda x: x[1])
+                tol = _rounding_tolerance(b[1], b[5], exp)
+                if d <= tol:
+                    cand_rank = (not has_cit, d)
+                    if bok is None or cand_rank < bok[2]:
+                        bok = (b, d, cand_rank, has_cit, tol)
+                else:
+                    cands.append((b, d, True, has_cit, tol))
                 continue
-            hl, (b, d) = (ln in cm) or bool(fyr_re and fyr_re.search(cl)), min(((n, _rdiff(n[0], exp, ua)) for n in nums), key=lambda x: x[1])
-            if d <= 0.02:
-                bok = (b, d) if (bok is None or d < bok[1]) else bok
-            elif not (dre and yr_re and fyr and not hl and (ys := set(yr_re.findall(cl))) and fyr not in ys):
-                cands.append((b, d, bool(cre) or hl or bool(_LATEST_CTX_RE.search(cl) or cl.lstrip().startswith("|"))))
-        if bok or (not cands and (bok := min(((n, d) for n in all_n if (d := _rdiff(n[0], exp, ua)) <= 0.02), key=lambda x: x[1], default=None))):
-            rec(k, lbl, exp, "verified", bok[0], bok[1])
+
+            if ln in tbl_other_fy or not lre.search(cl):
+                continue
+            clauses = [seg.strip() for seg in re.split(r"\s*;\s*|\.\s+", cl) if seg.strip()] or [cl]
+            for seg in clauses:
+                if not lre.search(seg):
+                    continue
+                if cre and not cre.search(seg):
+                    continue
+                if dre and dre.search(seg):
+                    continue
+                hl = bool(fyr_re and fyr_re.search(seg))
+                if dre and yr_re and fyr and not hl:
+                    ys = set(yr_re.findall(seg))
+                    if (ys and fyr not in ys) or ln in tbl_rows or not _LATEST_CTX_RE.search(seg):
+                        continue
+                seg_nums = _extract_nums(ln, seg, raw_line, None, False)
+                nums = [n for n in seg_nums if _ccy_compatible(n[4], ctx_ccy, exp_ccy)]
+                if not nums:
+                    continue
+                b, d = min(((n, _rdiff(n[0], exp, ua)) for n in nums), key=lambda x: x[1])
+                tol = _rounding_tolerance(b[1], b[5], exp)
+                if d <= tol:
+                    cand_rank = (not has_cit, d)
+                    if bok is None or cand_rank < bok[2]:
+                        bok = (b, d, cand_rank, has_cit, tol)
+                else:
+                    cands.append((b, d, bool(cre) or hl or bool(_LATEST_CTX_RE.search(seg)), has_cit, tol))
+        if bok is not None:
+            b, d, _, has_cit, tol = bok
+            rec(k, lbl, exp, "verified", b, d, tol, has_cit)
+            if not has_cit:
+                fs.append(_issue("WARN", f"NUMERIC_TIEOUT_UNCITED_{k.upper()}", doc.sec(b[2]), f"{lbl} matched dossier value ('{b[1]}') without an inline or table citation.", b[2], b[3]))
             return True
-        if sup or not cands:
-            rec(k, lbl, exp, "superseded_by_newer_quarter" if sup else "not_found")
+        if sup:
+            rec(k, lbl, exp, "superseded_by_newer_quarter")
             return False
-        ch, d, _ = min([c for c in cands if c[2]] or cands, key=lambda x: x[1])
-        err = d > 0.05
-        rec(k, lbl, exp, "mismatch_error" if err else "mismatch_warn", ch, d)
-        fs.append(_issue("ERROR" if err else "WARN", f"NUMERIC_MISMATCH_{k.upper()}", doc.sec(ch[2]), f"{lbl} mismatch {d * 100:.1f}% ('{ch[1]}'={ch[0]:,.0f} vs {exp:,.0f}).", ch[2], ch[3]))
+        if not cands:
+            rec(k, lbl, exp, "not_found")
+            fs.append(_issue("WARN", f"NUMERIC_TIEOUT_NOT_FOUND_{k.upper()}", "Numeric Tie-Outs", f"{lbl} ({exp:,.0f} {exp_ccy or ''}) not found with matching metric, period, and currency.".replace(" )", ")")))
+            return False
+        ch, d, _, has_cit, tol = min([c for c in cands if c[2]] or cands, key=lambda x: x[1])
+        rec(k, lbl, exp, "mismatch_error", ch, d, tol, has_cit)
+        fs.append(_issue("ERROR", f"NUMERIC_MISMATCH_{k.upper()}", doc.sec(ch[2]), f"{lbl} mismatch {d * 100:.2f}% (tol {tol * 100:.2f}%, '{ch[1]}'={ch[0]:,.0f} vs {exp:,.0f}).", ch[2], ch[3]))
         return False
 
     av = ac = 0
@@ -394,7 +590,6 @@ def _expand_num_cit_tokens(raw: str) -> list[int]:
 
 
 def _check_sources_and_citations(doc: _Doc) -> tuple[list[AuditFinding], dict[str, Any]]:
-    """Validate numbered inline citations ([1], [1, 3]) against the trailing ## Sources registry."""
     fs: list[AuditFinding] = []
     defined: set[int] = set()
     if doc.sources_span is not None:
@@ -479,8 +674,101 @@ def _check_sources_and_citations(doc: _Doc) -> tuple[list[AuditFinding], dict[st
     return fs, {
         "numbered_citations_used": len(referenced_first_line),
         "sources_defined_count": len(defined),
+        "defined_source_ids": sorted(defined),
         "dangling_citation_ids": dangling,
     }
+
+
+def _check_causal_inference(doc: _Doc) -> tuple[list[AuditFinding], int]:
+    fs: list[AuditFinding] = []
+    for ln, line in doc.body:
+        if doc.in_sources(ln) or _HDR_RE.match(line):
+            continue
+        s = line.strip()
+        if not s or _SCOPE_DISC_RE.search(s):
+            continue
+        cleaned = _INLINE_CODE_STRIP_RE.sub(" ", s)
+        if m := _UNATTRIBUTED_CAUSAL_SPEC_RE.search(cleaned):
+            if not _ATTRIB_SPEAKER_RE.search(cleaned):
+                fs.append(_issue("WARN", "CAUSAL_INFERENCE_UNATTRIBUTED", doc.sec(ln), f"Unsupported historical causal inference '{m.group(0)}'; attribute to a filing speaker or state alternative explanations.", ln, s[:180]))
+                continue
+        if (pm := _PRIMARY_DRIVER_RE.search(cleaned)) and not _ATTRIB_SPEAKER_RE.search(cleaned) and not _QUANT_RE.search(_CIT_RE.sub(" ", cleaned)):
+            fs.append(_issue("WARN", "CAUSAL_INFERENCE_UNATTRIBUTED", doc.sec(ln), f"Unquantified primary-driver claim '{pm.group(0)}'; supply quantitative decomposition or filing attribution.", ln, s[:180]))
+    return fs, len(fs)
+
+
+def _check_evidence_map(
+    evidence_map: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None,
+    defined_source_ids: Sequence[int],
+) -> tuple[list[AuditFinding], dict[str, Any]]:
+    if evidence_map is None:
+        return [], {
+            "evidence_map_provided": False,
+            "evidence_map_claims_total": 0,
+            "by_class": {},
+            "semantic_source_verification": "not_performed_manual_review_required",
+        }
+    raw_claims = evidence_map.get("claims") if isinstance(evidence_map, Mapping) else evidence_map
+    if not isinstance(raw_claims, Sequence) or isinstance(raw_claims, (str, bytes)):
+        return [_issue("ERROR", "EVIDENCE_MAP_INVALID", "Evidence Map", "Evidence map must be a list of claim objects or contain a 'claims' list.")], {
+            "evidence_map_provided": True,
+            "evidence_map_claims_total": 0,
+            "by_class": {},
+            "semantic_source_verification": "evidence_map_invalid",
+        }
+    fs: list[AuditFinding] = []
+    by_class: dict[str, int] = {}
+    defined_set = set(defined_source_ids)
+    for idx, entry in enumerate(raw_claims, 1):
+        if not isinstance(entry, Mapping):
+            fs.append(_issue("ERROR", "EVIDENCE_MAP_INCOMPLETE", "Evidence Map", f"Claim #{idx} must be a JSON object."))
+            continue
+        cid = str(entry.get("claim_id") or f"#{idx}").strip()
+        eclass = str(entry.get("evidence_class") or "").strip()
+        if eclass not in _VALID_EVIDENCE_CLASSES:
+            fs.append(_issue("ERROR", "EVIDENCE_MAP_INCOMPLETE", "Evidence Map", f"Claim {cid} has invalid evidence_class '{eclass}'."))
+        else:
+            by_class[eclass] = by_class.get(eclass, 0) + 1
+        for req in ("claim_text", "document_location", "supporting_passage"):
+            if not str(entry.get(req) or "").strip():
+                fs.append(_issue("ERROR", "EVIDENCE_MAP_INCOMPLETE", "Evidence Map", f"Claim {cid} is missing required field '{req}'."))
+        sref = entry.get("source_ref")
+        if sref is None or str(sref).strip() == "":
+            fs.append(_issue("ERROR", "EVIDENCE_MAP_INCOMPLETE", "Evidence Map", f"Claim {cid} is missing required field 'source_ref'."))
+        elif defined_set and str(sref).strip().isdigit() and int(str(sref).strip()) not in defined_set:
+            fs.append(_issue("ERROR", "EVIDENCE_MAP_DANGLING_SOURCE", "Evidence Map", f"Claim {cid} references source_ref [{sref}] absent from '## Sources'."))
+        if eclass == "historical_causal_inference" and not str(entry.get("alternative_explanations") or "").strip():
+            fs.append(_issue("ERROR", "EVIDENCE_MAP_CAUSAL_ALTERNATIVES_MISSING", "Evidence Map", f"Causal-inference claim {cid} must record 'alternative_explanations'."))
+    return fs, {
+        "evidence_map_provided": True,
+        "evidence_map_claims_total": len(raw_claims),
+        "by_class": by_class,
+        "semantic_source_verification": "claim_map_validated_passages_recorded" if not fs else "claim_map_has_errors",
+    }
+
+
+def _count_assumption_items(anatomy: Row) -> int:
+    count = 0
+    rt = anatomy.get("roic_tree")
+    if isinstance(rt, Mapping):
+        assump = rt.get("assumptions")
+        if isinstance(assump, Mapping):
+            if assump.get("operating_cash_rule"):
+                count += 1
+            if assump.get("fallback_21pct_years"):
+                count += len(assump["fallback_21pct_years"])
+            if assump.get("clamped_tax_years"):
+                count += len(assump["clamped_tax_years"])
+            if assump.get("missing_lt_investments_years"):
+                count += len(assump["missing_lt_investments_years"])
+        if rt.get("latest_roic_intangible_adj") is not None:
+            count += 1
+    fr = anatomy.get("financial_ratios")
+    if isinstance(fr, Mapping) and isinstance(pb := fr.get("peer_benchmarks"), Mapping):
+        for m in pb.get("metrics") or []:
+            if isinstance(m, Mapping) and m.get("target_is_fy_fallback"):
+                count += 1
+    return count
 
 
 def _check_ais_attribution(doc: _Doc, periods):
@@ -512,9 +800,15 @@ def _check_ais_attribution(doc: _Doc, periods):
     t_fs, ties, av, ac, lqv, ltv = _check_numeric_tieouts(doc, periods)
     fs.extend(t_fs)
     prov = doc.anatomy.get("provenance")
+    missing_ties = sum(1 for t in ties if t.get("status") == "not_found")
+    cited_ties = sum(1 for t in ties if t.get("status") == "verified" and t.get("citation_present"))
     return fs, ties, {
+        "audit_scope": "format_and_dossier_tieout_only",
+        "citation_presence_checked": True,
+        "semantic_source_verification": "not_performed_manual_review_required",
         "total_citations": tot, "pillars_with_citations": len(doc.pillars) - mp, "quant_paragraphs_total": qc + qu,
         "quant_paragraphs_cited": qc, "uncited_quant_paragraphs": qu, "annual_facts_verified": av, "annual_facts_checked": ac,
+        "tieouts_missing": missing_ties, "tieouts_with_citation": cited_ties,
         "latest_quarter_verified": lqv, "ltm_verified": ltv, "provenance_links_available": len(prov) if isinstance(prov, Mapping) else 0,
         **src_meta,
     }
@@ -655,10 +949,11 @@ def audit_report_markdown(
     *,
     anatomy: CompanyAnatomy | Mapping[str, Any] | None = None,
     coverage: Sequence[SourceCoverage | Mapping[str, Any]] | None = None,
+    evidence_map: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None = None,
     base_dir: Path | str | None = None,
     require_charts: bool = False,
 ) -> AuditResult:
-    """Run all 7 deterministic epistemic, AIS attribution, freshness, chart, and blind-spot gates."""
+    """Run deterministic epistemic, citation-presence, numeric tie-out, causal-inference, chart, and blind-spot gates."""
     lines, body, in_f, fch = markdown_text.splitlines(), [], False, ""
     for ln, line in enumerate(lines, 1):
         if m := _FENCE_RE.match(line):
@@ -695,11 +990,43 @@ def audit_report_markdown(
     st_f, checked = _check_structure(doc)
     zd_f, dirty = _check_zone_d(doc)
     ais_f, ties, ais_s = _check_ais_attribution(doc, periods)
+    def_src_ids = ais_s.pop("defined_source_ids", [])
+    ev_f, ev_meta = _check_evidence_map(evidence_map, def_src_ids)
+    cs_f, causal_flags = _check_causal_inference(doc)
     fr_f = [] if (lq is None or fyp is None or lq[1] <= fyp[0] or _has_quarter(doc.body, lq[2], lq[3], fyp[1].month, iso_s=lq[1])) else [_issue("ERROR", "QUARTERLY_FRESHNESS_MISSING", "Quarterly Freshness", f"Omits interim newer than FY ({fyp[0]}); anatomy has {lq[3] or lq[1]} ({lq[1]}).")]
     ch_f, emb = _check_charts(doc, Path(base_dir) if base_dir is not None else None, dirty, require_charts)
     bs_f, miss = _check_blind_spots(doc, coverage)
     bd_f = _check_balance_sheet_depth(doc)
     inv_f = _check_accounting_invariants(doc, periods)
-    fs = [*st_f, *zd_f, *ais_f, *fr_f, *ch_f, *bs_f, *bd_f, *inv_f]
+    fs = [*st_f, *zd_f, *ais_f, *ev_f, *cs_f, *fr_f, *ch_f, *bs_f, *bd_f, *inv_f]
     errs = sum(1 for f in fs if f.severity == "ERROR")
-    return AuditResult(passed=(errs == 0), error_count=errs, warn_count=sum(1 for f in fs if f.severity == "WARN"), checked_pillars=checked, numeric_tieouts=ties, ais_summary=ais_s, missing_blind_spots=miss, embedded_charts=emb, findings=fs)
+    ais_s["semantic_source_verification"] = ev_meta["semantic_source_verification"]
+    ais_s["unsupported_causal_flags"] = causal_flags
+    verified_ties = sum(1 for t in ties if t.get("status") == "verified")
+    unresolved_ties = sum(1 for t in ties if t.get("status") in ("mismatch_error", "not_found"))
+    integrity = {
+        "dossier_tieouts_verified": verified_ties,
+        "dossier_tieouts_checked": len(ties),
+        "unresolved_tieout_discrepancies": unresolved_ties,
+        "quant_paragraphs_with_citation": ais_s.get("quant_paragraphs_cited", 0),
+        "quant_paragraphs_total": ais_s.get("quant_paragraphs_total", 0),
+        "assumption_dependent_items": _count_assumption_items(doc.anatomy),
+        "unsupported_causal_flags": causal_flags,
+        "zone_d_violations": len(zd_f),
+        "evidence_map_provided": ev_meta["evidence_map_provided"],
+        "evidence_map_claims_total": ev_meta["evidence_map_claims_total"],
+        "evidence_map_by_class": ev_meta["by_class"],
+        "semantic_source_verification": ev_meta["semantic_source_verification"],
+    }
+    return AuditResult(
+        passed=(errs == 0),
+        error_count=errs,
+        warn_count=sum(1 for f in fs if f.severity == "WARN"),
+        checked_pillars=checked,
+        numeric_tieouts=ties,
+        ais_summary=ais_s,
+        data_integrity_summary=integrity,
+        missing_blind_spots=miss,
+        embedded_charts=emb,
+        findings=fs,
+    )

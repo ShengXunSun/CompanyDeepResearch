@@ -172,11 +172,20 @@ def compute_annual_anatomy(facts: Sequence[Any], currency: str = "USD", max_year
     rds = [_abs(r["rd"]) for r in rows]
     for i, r in enumerate(rows):
         rv, eb, ni, cg, ta, cl = r["revenue"], r["ebit"], r["net_income"], r["cogs"], r["total_assets"], r["current_liabilities"]
-        et = _div(r["tax_provision"], r["pretax_income"]); nt = 0.21 if et is None else min(0.45, max(0.0, et))
-        oc = 0.02 * rv if rv and rv > 0 else None; ec = max(0.0, r["cash"] - (oc or 0.0)) if r["cash"] is not None else None
+        et = _div(r["tax_provision"], r["pretax_income"])
+        if et is None:
+            nt, tax_basis = 0.21, "fallback_21pct"
+        else:
+            nt = min(0.45, max(0.0, et))
+            tax_basis = "clamped_0_45pct" if nt != et else "reported_effective_tax"
+        oc = 0.02 * rv if rv and rv > 0 else None
+        oc_basis = "2pct_revenue_est" if oc is not None else "unavailable"
+        ec = max(0.0, r["cash"] - (oc or 0.0)) if r["cash"] is not None else None
         nb = max(0.0, cl - (_abs(r["current_debt"]) or 0.0)) if cl is not None else None
         ic = v if ta is not None and nb is not None and (v := ta - (ec or 0.0) - nb) > 0 else None
-        lti = _abs(r.get("long_term_investments")) or 0.0
+        raw_lti = r.get("long_term_investments")
+        lti = _abs(raw_lti) or 0.0
+        lti_basis = "reported" if raw_lti is not None else "missing_treated_as_zero"
         op_ic = v if (ic is not None and (v := ic - lti) > 0) else ic
         np = eb * (1 - nt) if eb is not None else None; rc = _div(np, ic); op_rc = _div(np, op_ic)
         dso, dio, dpo = (v * 365 if v is not None else None for v in (_div(r["ar"], rv), _div(r["inventory"], cg), _div(r["ap"], cg)))
@@ -187,9 +196,44 @@ def compute_annual_anatomy(facts: Sequence[Any], currency: str = "USD", max_year
             rad = _div((eb + r0 - ra) * (1 - nt) if eb is not None else None, ic + urd if ic is not None else None)
         pr = rows[i + 1]["revenue"] if i + 1 < len(rows) else None
         avg_ppe = _avg(r["net_ppe"], rows[i + 1]["net_ppe"] if i + 1 < len(rows) else None)
-        r |= {"rev_growth_yoy": rv / pr - 1 if rv is not None and pr and pr > 0 else None, "effective_tax_rate": et, "operating_cash": oc, "excess_cash": ec, "nibcl": nb, "invested_capital": ic, "operating_invested_capital": op_ic, "nopat": np, "roic": rc, "roic_operating": op_rc, "unamortized_rd": urd, "roic_intangible_adj": rad, "roic_intangible_delta": _sub(rad, rc), "dso": dso, "dio": dio, "dpo": dpo, "ccc": dso + (dio or 0) - dpo if dso is not None and dpo is not None else None, "ppe_turns": _div(rv, avg_ppe), "cfo_to_ebitda": _div(r["cfo"], r["ebitda"]), "fcf_to_ni": _div(r["statement_fcf"], ni), "true_fcf_to_ni": _div(r["true_fcf_ex_sbc"], ni)}
+        r |= {
+            "rev_growth_yoy": rv / pr - 1 if rv is not None and pr and pr > 0 else None,
+            "effective_tax_rate": et,
+            "roic_tax_rate_used": nt,
+            "roic_tax_rate_basis": tax_basis,
+            "operating_cash": oc,
+            "operating_cash_assumption": oc_basis,
+            "excess_cash": ec,
+            "nibcl": nb,
+            "invested_capital": ic,
+            "operating_invested_capital": op_ic,
+            "lt_investments_basis": lti_basis,
+            "nopat": np,
+            "roic": rc,
+            "roic_operating": op_rc,
+            "unamortized_rd": urd,
+            "roic_intangible_adj": rad,
+            "roic_intangible_delta": _sub(rad, rc),
+            "dso": dso,
+            "dio": dio,
+            "dpo": dpo,
+            "ccc": dso + (dio or 0) - dpo if dso is not None and dpo is not None else None,
+            "ppe_turns": _div(rv, avg_ppe),
+            "cfo_to_ebitda": _div(r["cfo"], r["ebitda"]),
+            "fcf_to_ni": _div(r["statement_fcf"], ni),
+            "true_fcf_to_ni": _div(r["true_fcf_ex_sbc"], ni),
+        }
     lat, rcs = rows[0], [v for r in rows if (v := r["roic"]) is not None]
     op_rcs = [v for r in rows if (v := r.get("roic_operating")) is not None]
+    roic_assumptions = {
+        "operating_cash_rule": "2.0% of revenue heuristic (calculated estimate, not filing-reported)",
+        "tax_rate_rule": "Reported effective tax rate clamped to 0%-45%, with 21.0% fallback when unavailable",
+        "latest_tax_rate_used": lat.get("roic_tax_rate_used"),
+        "latest_tax_rate_basis": lat.get("roic_tax_rate_basis"),
+        "fallback_21pct_years": [r["fy_label"] for r in rows if r.get("roic_tax_rate_basis") == "fallback_21pct"],
+        "clamped_tax_years": [r["fy_label"] for r in rows if r.get("roic_tax_rate_basis") == "clamped_0_45pct"],
+        "missing_lt_investments_years": [r["fy_label"] for r in rows if r.get("lt_investments_basis") == "missing_treated_as_zero"],
+    }
     lm = lambda ks: {f"latest_{k}": lat[k] for k in ks.split()}
     cum = lambda a, b: _div(sum(x for x, _ in ps), sum(y for _, y in ps)) if (ps := [(r[a], r[b]) for r in rows if r[a] is not None and r[b] is not None]) else None
     ca = {k: sum(vs) if (vs := [abs(r[k]) if k in abso else r[k] for r in rows if r[k] is not None]) else None for k in _CA}
@@ -201,7 +245,7 @@ def compute_annual_anatomy(facts: Sequence[Any], currency: str = "USD", max_year
     tot_src = (ca.get("cfo") or 0.0) + (eq_iss or 0.0) + (net_debt_fl or 0.0) if any(x is not None for x in (ca.get("cfo"), eq_iss, net_debt_fl)) else None
     cash_chg = _sub(rows[0].get("cash"), rows[-1].get("cash")) if len(rows) >= 2 else None
     unalloc = _sub(tot_src, dep)
-    return {"currency": ccy, "years_count": len(rows), "latest_fy_end": lat["fy_end"], "years": rows, "summary": lm("fy_label fy_end revenue rev_growth_yoy gross_margin ebit_margin net_margin"), "roic_tree": {"avg_roic": sum(rcs) / len(rcs) if rcs else None, "median_roic": float(median(rcs)) if rcs else None, "avg_roic_operating": sum(op_rcs) / len(op_rcs) if op_rcs else None, "median_roic_operating": float(median(op_rcs)) if op_rcs else None, **lm("roic roic_operating nopat invested_capital operating_invested_capital roic_intangible_adj dso dio dpo ccc ppe_turns")}, "qoe_cash_conversion": {**lm("statement_fcf true_fcf_ex_sbc cfo_to_ebitda fcf_to_ni"), "cumulative_cfo_to_ebitda": cum("cfo", "ebitda"), "cumulative_fcf_to_ni": cum("statement_fcf", "net_income")}, "capital_allocation": {"years_covered": len(rows), **ca, "equity_issuance": eq_iss, "debt_issuance": debt_iss, "debt_repayment": debt_rep, "net_debt_flow": net_debt_fl, "total_sources": tot_src, "total_capital_deployed": dep, "cash_change": cash_chg, "net_investments_and_cash_build": unalloc, **{f"{k.split('_')[0]}_pct": _div(ca[k] or 0, dep) for k in _CA[1:5]}}}
+    return {"currency": ccy, "years_count": len(rows), "latest_fy_end": lat["fy_end"], "years": rows, "summary": lm("fy_label fy_end revenue rev_growth_yoy gross_margin ebit_margin net_margin"), "roic_tree": {"avg_roic": sum(rcs) / len(rcs) if rcs else None, "median_roic": float(median(rcs)) if rcs else None, "avg_roic_operating": sum(op_rcs) / len(op_rcs) if op_rcs else None, "median_roic_operating": float(median(op_rcs)) if op_rcs else None, "assumptions": roic_assumptions, **lm("roic roic_operating nopat invested_capital operating_invested_capital roic_intangible_adj roic_tax_rate_used roic_tax_rate_basis operating_cash dso dio dpo ccc ppe_turns")}, "qoe_cash_conversion": {**lm("statement_fcf true_fcf_ex_sbc cfo_to_ebitda fcf_to_ni"), "cumulative_cfo_to_ebitda": cum("cfo", "ebitda"), "cumulative_fcf_to_ni": cum("statement_fcf", "net_income")}, "capital_allocation": {"years_covered": len(rows), **ca, "equity_issuance": eq_iss, "debt_issuance": debt_iss, "debt_repayment": debt_rep, "net_debt_flow": net_debt_fl, "total_sources": tot_src, "total_capital_deployed": dep, "cash_change": cash_chg, "net_investments_and_cash_build": unalloc, **{f"{k.split('_')[0]}_pct": _div(ca[k] or 0, dep) for k in _CA[1:5]}}}
 
 def _bs(bs: dict[str, list[Any]], dt: date) -> dict[str, F]:
     s = {m: _near(bs.get(m, []), dt) for m in _BS}; cd, ltd, td = _abs(s["current_debt"]), _abs(s["long_term_debt"]), _abs(s["total_debt"])

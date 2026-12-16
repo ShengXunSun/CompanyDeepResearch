@@ -36,10 +36,12 @@ def _coerce_coverage(raw: Any) -> list[dict[str, Any]]:
 def _format_summary(res: AuditResult) -> str:
     verified = sum(1 for t in res.numeric_tieouts if t.get("status") == "verified")
     a = res.ais_summary
+    di = res.data_integrity_summary
     lines = [
         f"Audit Result: {'PASS' if res.passed else 'FAIL'} | Errors: {res.error_count} | Warnings: {res.warn_count}",
-        f"Pillars: {len(res.checked_pillars)}/10 | Tie-Outs Verified: {verified}/{len(res.numeric_tieouts)} | Missing Blind Spots: {len(res.missing_blind_spots)} | Charts: {len(res.embedded_charts)}",
-        f"AIS: citations={a.get('total_citations', 0)} (pillars={a.get('pillars_with_citations', 0)}/10), quant_cited={a.get('quant_paragraphs_cited', 0)}/{a.get('quant_paragraphs_total', 0)} (uncited={a.get('uncited_quant_paragraphs', 0)}), latest_q={a.get('latest_quarter_verified')}, ltm={a.get('ltm_verified')}, provenance_links={a.get('provenance_links_available', 0)}",
+        f"Scope: format, Zone-D, citation presence/Sources, and rounding-aware company_anatomy.json tie-outs ({di.get('semantic_source_verification', 'manual_review_required')}).",
+        f"Pillars: {len(res.checked_pillars)}/10 | Tie-Outs Verified: {verified}/{len(res.numeric_tieouts)} (missing={a.get('tieouts_missing', 0)}) | Missing Blind Spots: {len(res.missing_blind_spots)} | Charts: {len(res.embedded_charts)}",
+        f"Data Integrity: quant_cited={di.get('quant_paragraphs_with_citation', 0)}/{di.get('quant_paragraphs_total', 0)}, assumptions={di.get('assumption_dependent_items', 0)}, causal_flags={di.get('unsupported_causal_flags', 0)}, zone_d={di.get('zone_d_violations', 0)}, evidence_map={di.get('evidence_map_claims_total', 0)}",
     ]
     for f in res.findings:
         loc = ", ".join(p for p in (f.section, f"line {f.line}" if f.line is not None else "") if p)
@@ -52,6 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", required=True, type=Path, help="Path to Markdown report file.")
     parser.add_argument("--anatomy", "--dossier", dest="anatomy", type=Path, default=None, help="Optional path to company_anatomy.json (alias: --dossier).")
     parser.add_argument("--coverage", "--manifest", dest="coverage", type=Path, default=None, help="Optional path to standalone coverage JSON.")
+    parser.add_argument("--evidence-map", dest="evidence_map", type=Path, default=None, help="Optional path to claim_evidence.json mapping material claims to passages.")
     parser.add_argument("--require-charts", action="store_true", default=False, help="Require all 7 visual families.")
     parser.add_argument("--output", type=Path, default=None, help="Optional path to write audit JSON output.")
     args = parser.parse_args(argv)
@@ -64,12 +67,13 @@ def main(argv: list[str] | None = None) -> int:
         if anatomy is not None and not isinstance(anatomy, dict):
             raise ValueError("Anatomy JSON must be a JSON object.")
         coverage = _coerce_coverage(_load_json(args.coverage, "Coverage")) if args.coverage else None
+        evidence_map = _load_json(args.evidence_map, "Evidence Map") if args.evidence_map else None
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
     result = audit_report_markdown(
-        report_md, anatomy=anatomy, coverage=coverage,
+        report_md, anatomy=anatomy, coverage=coverage, evidence_map=evidence_map,
         base_dir=args.report.resolve().parent, require_charts=args.require_charts,
     )
     print(_format_summary(result))

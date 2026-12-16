@@ -63,12 +63,12 @@ Inputs: --ticker  --peers  [--comp-currency USD]  [--pdf <FILING.pdf>]  [--overl
 
 ### 1. Install Dependencies (Python >= 3.10)
 
-Using [`uv`](https://docs.astral.sh/uv/) *(recommended)*:
+Using [`uv`](https://docs.astral.sh/uv/) *(recommended, reproducible via committed `uv.lock`)*:
 
 ```bash
 git clone https://github.com/ShengXunSun/CompanyDeepResearch.git
 cd CompanyDeepResearch
-uv sync
+uv sync --frozen
 ```
 
 Or with standard `pip`:
@@ -86,7 +86,7 @@ pip install requests yfinance pandas pyyaml beautifulsoup4 lxml pydantic altair 
 uv sync --extra docling
 ```
 
-*(Recommended for US SEC EDGAR)* Copy `.env.example` to `.env` or export your SEC Fair Access User-Agent header:
+*(Recommended for US SEC EDGAR)* Copy `.env.example` to `.env` (`compile_dossier.py` loads `.env` automatically from the working directory or repo root without overwriting exported shell variables) or export your SEC Fair Access User-Agent header. `SEC_EDGAR_USER_AGENT` is sent only to SEC EDGAR (`sec.gov`) and never to other public registries or company status pages:
 
 ```bash
 # Linux/macOS
@@ -135,7 +135,8 @@ uv run python .agents/skills/company-deep-research/scripts/render_charts.py \
   --anatomy research_output/<TICKER>/company_anatomy.json \
   --update-anatomy
 
-# Run deterministic claim-level attribution, numeric tie-out, Zone-D, and diagnostic audit
+# Run deterministic structure, Zone-D, citation-presence, causal-inference, and rounding-aware dossier tie-out audit
+# Optionally pass --evidence-map research_output/<TICKER>/claim_evidence.json to validate claim-level supporting passages
 uv run python .agents/skills/company-deep-research/scripts/audit_report.py \
   --report research_output/<TICKER>/ceo_company_report.md \
   --anatomy research_output/<TICKER>/company_anatomy.json \
@@ -197,7 +198,7 @@ All core financial compilation, SEC EDGAR ingestion, ECB/Frankfurter IAS 21 FX t
 
 | Environment variable | Data source | Default when unset |
 | :--- | :--- | :--- |
-| `SEC_EDGAR_USER_AGENT` | SEC EDGAR Fair Access header | Falls back to generic research UA (set your own per SEC policy) |
+| `SEC_EDGAR_USER_AGENT` | SEC EDGAR Fair Access header (sent to `sec.gov` only) | Falls back to generic research UA (set your own per SEC policy) |
 | `UK_COMPANIES_HOUSE_API_KEY` | UK Companies House (officers, PSCs, charges) | Logged as `skipped_no_key` in Blind-Spot Register |
 | `EDINET_API_KEY` | Japan FSA EDINET v2 filings | Logged as `skipped_no_key` in Blind-Spot Register |
 | `USPTO_ODP_API_KEY` | USPTO Open Data Portal patent records | Logged as `skipped_no_key` (single-flight lock enforced when set) |
@@ -212,7 +213,7 @@ All core financial compilation, SEC EDGAR ingestion, ECB/Frankfurter IAS 21 FX t
 
 ## Running the Offline Behavioral Test Suite
 
-The 51-test suite runs completely offline (zero network calls) and validates schema integrity, bitemporal restatements, LTM normalization, IAS 21 FX calendarization, Dual ROIC, peer ratio medians, basis-break protection, demo-overlay rejection, chart generation, AIS/Zone-D and numbered-citation (`[N]` -> `## Sources`) auditor gates, Page 1 Title/Index accuracy, PDF bookmarks/links, and WCAG PDF contrast:
+The offline test suite runs automatically on GitHub Actions (`.github/workflows/tests.yml`) with zero network calls and validates schema integrity, bitemporal restatements, LTM normalization, IAS 21 FX calendarization, Dual ROIC with disclosed tax/operating-cash assumptions, peer ratio medians, basis-break protection, demo-overlay rejection, secret redaction and email scoping, `.env` loading, chart generation, strict metric/period/currency tie-outs, numbered citations (`[N]` -> `## Sources`), Page 1 Title/Index accuracy, PDF bookmarks/links, and WCAG PDF contrast:
 
 ```bash
 uv run python -m unittest discover -s .agents/skills/company-deep-research/scripts/tests -v

@@ -3191,6 +3191,24 @@ class TestFxCompsAssetAnatomyAndCfoRatios(unittest.TestCase):
                     edgar_adapter=_NoEdgar(),
                 )
 
+            with self.assertRaises(ValueError):
+                compile_dossier.compile_company_anatomy(
+                    "1810.HK",
+                    overlay={
+                        "target_ticker": "1810.HK",
+                        "asset_anatomy": {
+                            "facilities": [
+                                {"name": "Uncited Plant", "asset_class": "factory", "ownership": "owned"}
+                            ]
+                        },
+                    },
+                    output_dir=Path(td) / "1810.HK_uncited",
+                    skip_enrichers=True,
+                    skip_charts=True,
+                    yf_fetcher=fake_yf,
+                    edgar_adapter=_NoEdgar(),
+                )
+
             real_overlay = {
                 "target_ticker": "1810.HK",
                 "data_cutoff_date": "2026-09-30",
@@ -3223,6 +3241,278 @@ class TestFxCompsAssetAnatomyAndCfoRatios(unittest.TestCase):
             self.assertIsNotNone(an.asset_anatomy)
             assert an.asset_anatomy is not None
             self.assertEqual([f.name for f in an.asset_anatomy.facilities], ["Beijing Yizhuang Smart EV Campus"])
+
+    def test_secret_redaction_registry_user_agent_isolation_and_dotenv_loading(self) -> None:
+        import requests
+        from cdr.adapters.registries import run_registries
+        from cdr.io_utils import HttpClient, load_dotenv_if_present
+
+        dummy_eia = "DUMMY_EIA_SECRET_999"
+        dummy_fda = "DUMMY_FDA_SECRET_888"
+        dummy_edinet = "DUMMY_EDINET_SECRET_777"
+        private_email = "private.contact@example.test"
+
+        env_patch = {
+            "EIA_API_KEY": dummy_eia,
+            "OPENFDA_API_KEY": dummy_fda,
+            "EDINET_API_KEY": dummy_edinet,
+            "SEC_EDGAR_USER_AGENT": f"ResearchApp/1.0 ({private_email})",
+        }
+        with mock.patch.dict(os.environ, env_patch, clear=False):
+            client = HttpClient("TestUA/1.0", max_retries=0)
+            bad_url = (
+                f"https://api.eia.gov/v2/data?api_key={dummy_eia}&"
+                f"alt_key={dummy_fda}&Subscription-Key={dummy_edinet}"
+            )
+            with mock.patch.object(
+                client._s,
+                "request",
+                side_effect=requests.ConnectionError(f"Failed connecting to {bad_url}"),
+            ):
+                data, err = client.get_json(bad_url)
+            self.assertIsNone(data)
+            assert err is not None
+            for secret in (dummy_eia, dummy_fda, dummy_edinet):
+                self.assertNotIn(secret, err)
+            self.assertIn("REDACTED", err)
+
+            seen_uas: list[str] = []
+
+            class _RawErrorHttp(HttpClient):
+                def __init__(self, user_agent: str, *args: Any, **kwargs: Any) -> None:
+                    seen_uas.append(user_agent)
+                    super().__init__(user_agent, max_retries=0)
+
+                def request(self, method: str, url: str, *, expect_json: bool = True, **kw: Any) -> tuple[Any | None, str | None]:
+                    return None, f"ConnectionError: {url}"
+
+            reg_ident = CompanyIdentity(
+                ticker="7203.T",
+                company_name="Toyota Motor Corporation",
+                listing_region="JP",
+                home_jurisdiction="JP",
+                website="https://global.toyota",
+            )
+            reg_bp = SectorBlueprint.model_validate(
+                {
+                    "archetype_id": "test_reg",
+                    "display_name": "Auto",
+                    "gics_sector": "Consumer Discretionary",
+                    "sector_family": "energy_mining_materials",
+                    "sub_model": "commodity_integrated",
+                    "enricher_keys": ["eia", "openfda", "jp_edinet", "statuspage"],
+                }
+            )
+            with mock.patch("cdr.adapters.registries.HttpClient", _RawErrorHttp):
+                _, reg_cov, _, _ = run_registries(reg_ident, reg_bp)
+            cov_blob = json.dumps(reg_cov)
+            for secret in (dummy_eia, dummy_fda, dummy_edinet, private_email):
+                self.assertNotIn(secret, cov_blob)
+            self.assertTrue(seen_uas)
+            for ua in seen_uas:
+                self.assertNotIn(private_email, ua)
+
+            with tempfile.TemporaryDirectory() as td:
+                out_dir = Path(td) / "XOM"
+                with mock.patch("cdr.adapters.registries.HttpClient", _RawErrorHttp):
+                    an = compile_dossier.compile_company_anatomy(
+                        "XOM",
+                        output_dir=out_dir,
+                        skip_charts=True,
+                        yf_fetcher=lambda tk, include_quarterly=True: {
+                            "currency": "USD",
+                            "snapshot": {
+                                "longName": "Exxon Mobil Corporation",
+                                "sector": "Energy",
+                                "industry": "Oil & Gas Integrated",
+                                "website": "https://corporate.exxonmobil.com",
+                            },
+                            "facts": [_make_fact("revenue", 300e9, "2025-12-31", "FY", taxonomy="yfinance", filed_at="2026-02-20")],
+                            "provenance": {},
+                            "coverage": [],
+                        },
+                        edgar_adapter=type("_NoEd", (), {"lookup_cik": lambda self, tk: (None, None)})(),
+                    )
+                self.assertEqual(an.identity.ticker, "XOM")
+                for out_name in (
+                    "company_anatomy.json",
+                    "coverage_manifest.json",
+                    "collection_brief.md",
+                    "financial_anatomy_tables.md",
+                ):
+                    text = (out_dir / out_name).read_text(encoding="utf-8")
+                    for secret in (dummy_eia, dummy_fda, dummy_edinet, private_email):
+                        self.assertNotIn(secret, text, f"Secret leaked into {out_name}")
+
+        with tempfile.TemporaryDirectory() as td:
+            env_dir = Path(td)
+            (env_dir / ".env").write_text(
+                '# comment\n'
+                'export TEST_CDR_DOTENV_A="alpha_value" # inline note\n'
+                "TEST_CDR_DOTENV_B='beta_value'\n"
+                "TEST_CDR_DOTENV_EXISTING=from_file\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"TEST_CDR_DOTENV_EXISTING": "from_shell"}, clear=False):
+                os.environ.pop("TEST_CDR_DOTENV_A", None)
+                os.environ.pop("TEST_CDR_DOTENV_B", None)
+                loaded = load_dotenv_if_present([env_dir])
+                self.assertEqual(loaded, (env_dir / ".env").resolve())
+                self.assertEqual(os.environ.get("TEST_CDR_DOTENV_A"), "alpha_value")
+                self.assertEqual(os.environ.get("TEST_CDR_DOTENV_B"), "beta_value")
+                self.assertEqual(os.environ.get("TEST_CDR_DOTENV_EXISTING"), "from_shell")
+                os.environ.pop("TEST_CDR_DOTENV_A", None)
+                os.environ.pop("TEST_CDR_DOTENV_B", None)
+
+    def test_auditor_tieouts_reject_wrong_metric_wrong_year_wrong_currency_and_2_to_5_pct_mismatch(self) -> None:
+        anatomy = _build_rich_anatomy()
+        base_md = _build_clean_report_md()
+
+        wrong_metric_md = base_md.replace("| Revenue | $100.0B | $85.0B |", "| Other Deferred Balance | $100.0B | $85.0B |")
+        res_wm = audit_report_markdown(wrong_metric_md, anatomy=anatomy)
+        ties_wm = {t["metric"]: t["status"] for t in res_wm.numeric_tieouts}
+        self.assertEqual(ties_wm["revenue"], "not_found")
+        self.assertIn("NUMERIC_TIEOUT_NOT_FOUND_REVENUE", {f.check_id for f in res_wm.findings})
+        self.assertEqual(res_wm.ais_summary["audit_scope"], "format_and_dossier_tieout_only")
+        self.assertTrue(res_wm.ais_summary["citation_presence_checked"])
+        self.assertEqual(res_wm.ais_summary["semantic_source_verification"], "not_performed_manual_review_required")
+
+        wrong_year_md = base_md.replace(
+            "| Metric (USD in billions) | FY2025 | FY2024 |\n| :--- | ---: | ---: |\n| Revenue | $100.0B | $85.0B |",
+            "| Metric (USD in billions) | FY2022 | FY2021 |\n| :--- | ---: | ---: |\n| Total Revenue | $100.0B | $85.0B |",
+        )
+        res_wy = audit_report_markdown(wrong_year_md, anatomy=anatomy)
+        ties_wy = {t["metric"]: t["status"] for t in res_wy.numeric_tieouts}
+        self.assertEqual(ties_wy["revenue"], "not_found")
+
+        wrong_ccy_md = base_md.replace("| Revenue | $100.0B | $85.0B |", "| Revenue | AU$100.0B | AU$85.0B |")
+        res_wc = audit_report_markdown(wrong_ccy_md, anatomy=anatomy)
+        ties_wc = {t["metric"]: t["status"] for t in res_wc.numeric_tieouts}
+        self.assertEqual(ties_wc["revenue"], "not_found")
+
+        mismatch_1_5_md = _build_clean_report_md(fy_rev_cell="$101.5B")
+        res_mm = audit_report_markdown(mismatch_1_5_md, anatomy=anatomy)
+        mm_hits = [f for f in res_mm.findings if f.check_id == "NUMERIC_MISMATCH_REVENUE"]
+        self.assertEqual(len(mm_hits), 1)
+        self.assertEqual(mm_hits[0].severity, "ERROR")
+        self.assertFalse(res_mm.passed)
+
+        wrong_issuer_md = base_md.replace("Acme Cloud Holdings Inc.", "Unrelated Corp").replace("Acme", "Unrelated").replace("ACME", "UNRL")
+        res_wi = audit_report_markdown(wrong_issuer_md, anatomy=anatomy)
+        self.assertIn("ISSUER_IDENTITY_MISMATCH", {f.check_id for f in res_wi.findings})
+        self.assertFalse(res_wi.passed)
+
+        causal_md = _build_clean_report_md(
+            extra_body="Customers switched to rivals because of poor innovation across legacy lines [FY2025 10-K]."
+        )
+        res_causal = audit_report_markdown(causal_md, anatomy=anatomy)
+        self.assertIn("CAUSAL_INFERENCE_UNATTRIBUTED", {f.check_id for f in res_causal.findings})
+        self.assertGreaterEqual(res_causal.data_integrity_summary["unsupported_causal_flags"], 1)
+
+        valid_map = {
+            "claims": [
+                {
+                    "claim_id": "C001",
+                    "claim_text": "FY2025 revenue reached $100.0B.",
+                    "evidence_class": "reported_fact",
+                    "source_ref": 1,
+                    "document_location": "FY2025 Form 10-K, Item 8, p. 54",
+                    "supporting_passage": "Total revenue was $100,000 million for fiscal year 2025.",
+                },
+                {
+                    "claim_id": "C002",
+                    "claim_text": "Cloud expansion likely lifted retention.",
+                    "evidence_class": "historical_causal_inference",
+                    "source_ref": 1,
+                    "document_location": "FY2025 Form 10-K, Item 7, p. 38",
+                    "supporting_passage": "Multi-product seats grew 22% YoY.",
+                    "alternative_explanations": "Multi-year pricing locks or enterprise IT budget rebound could also explain higher NRR.",
+                },
+            ]
+        }
+        res_ev = audit_report_markdown(base_md, anatomy=anatomy, evidence_map=valid_map)
+        self.assertEqual(res_ev.data_integrity_summary["evidence_map_claims_total"], 2)
+        self.assertEqual(res_ev.data_integrity_summary["semantic_source_verification"], "claim_map_validated_passages_recorded")
+
+        bad_map = {
+            "claims": [
+                {
+                    "claim_id": "C003",
+                    "claim_text": "Causal claim missing alternatives.",
+                    "evidence_class": "historical_causal_inference",
+                    "source_ref": 1,
+                    "document_location": "Item 7",
+                    "supporting_passage": "Margins fell.",
+                }
+            ]
+        }
+        res_bad_ev = audit_report_markdown(base_md, anatomy=anatomy, evidence_map=bad_map)
+        self.assertIn("EVIDENCE_MAP_CAUSAL_ALTERNATIVES_MISSING", {f.check_id for f in res_bad_ev.findings})
+        self.assertFalse(res_bad_ev.passed)
+
+    def test_roic_exposes_tax_fallback_clamp_and_operating_cash_assumptions_in_json_and_tables(self) -> None:
+        from cdr.brief_renderer import render_financial_tables_markdown
+
+        facts = [
+            _make_fact("revenue", 100e9, "2025-12-31", "FY", filed_at="2026-02-20"),
+            _make_fact("ebit", 20e9, "2025-12-31", "FY", filed_at="2026-02-20"),
+            _make_fact("total_assets", 120e9, "2025-12-31", "INSTANT", filed_at="2026-02-20"),
+            _make_fact("current_liabilities", 20e9, "2025-12-31", "INSTANT", filed_at="2026-02-20"),
+            _make_fact("cash", 10e9, "2025-12-31", "INSTANT", filed_at="2026-02-20"),
+            _make_fact("revenue", 90e9, "2024-12-31", "FY", filed_at="2025-02-20"),
+            _make_fact("ebit", 18e9, "2024-12-31", "FY", filed_at="2025-02-20"),
+            _make_fact("pretax_income", 15e9, "2024-12-31", "FY", filed_at="2025-02-20"),
+            _make_fact("tax_provision", 9e9, "2024-12-31", "FY", filed_at="2025-02-20"),
+            _make_fact("total_assets", 110e9, "2024-12-31", "INSTANT", filed_at="2025-02-20"),
+            _make_fact("current_liabilities", 18e9, "2024-12-31", "INSTANT", filed_at="2025-02-20"),
+            _make_fact("cash", 8e9, "2024-12-31", "INSTANT", filed_at="2025-02-20"),
+            _make_fact("long_term_investments", 15e9, "2024-12-31", "INSTANT", filed_at="2025-02-20"),
+            _make_fact("revenue", 80e9, "2023-12-31", "FY", filed_at="2024-02-20"),
+            _make_fact("ebit", 16e9, "2023-12-31", "FY", filed_at="2024-02-20"),
+            _make_fact("pretax_income", 15e9, "2023-12-31", "FY", filed_at="2024-02-20"),
+            _make_fact("tax_provision", 2.7e9, "2023-12-31", "FY", filed_at="2024-02-20"),
+            _make_fact("total_assets", 100e9, "2023-12-31", "INSTANT", filed_at="2024-02-20"),
+            _make_fact("current_liabilities", 16e9, "2023-12-31", "INSTANT", filed_at="2024-02-20"),
+            _make_fact("cash", 7e9, "2023-12-31", "INSTANT", filed_at="2024-02-20"),
+        ]
+        ann = compute_annual_anatomy(facts, currency="USD")
+        by_fy = {r["fy_label"]: r for r in ann["years"]}
+        self.assertEqual(by_fy["FY2025"]["roic_tax_rate_basis"], "fallback_21pct")
+        self.assertAlmostEqual(by_fy["FY2025"]["roic_tax_rate_used"], 0.21)
+        self.assertEqual(by_fy["FY2025"]["operating_cash_assumption"], "2pct_revenue_est")
+        self.assertEqual(by_fy["FY2025"]["lt_investments_basis"], "missing_treated_as_zero")
+        self.assertEqual(by_fy["FY2024"]["roic_tax_rate_basis"], "clamped_0_45pct")
+        self.assertAlmostEqual(by_fy["FY2024"]["roic_tax_rate_used"], 0.45)
+        self.assertEqual(by_fy["FY2024"]["lt_investments_basis"], "reported")
+        self.assertEqual(by_fy["FY2023"]["roic_tax_rate_basis"], "reported_effective_tax")
+        self.assertAlmostEqual(by_fy["FY2023"]["roic_tax_rate_used"], 0.18)
+
+        assumptions = ann["roic_tree"]["assumptions"]
+        self.assertEqual(assumptions["fallback_21pct_years"], ["FY2025"])
+        self.assertEqual(assumptions["clamped_tax_years"], ["FY2024"])
+        self.assertEqual(assumptions["missing_lt_investments_years"], ["FY2025", "FY2023"])
+
+        an = CompanyAnatomy.model_validate(
+            {
+                "schema_version": "2.0",
+                "generated_at": "2026-12-16T00:00:00Z",
+                "data_cutoff_date": "2026-12-16",
+                "identity": {"ticker": "ACME", "company_name": "Acme Corp", "listing_region": "US", "home_jurisdiction": "US"},
+                "blueprint": {"archetype_id": "test", "display_name": "Test", "gics_sector": "Tech", "sector_family": "software_cloud_saas", "sub_model": "corporate_standard"},
+                "annual_summary": ann["years"],
+                "roic_tree": ann["roic_tree"],
+                "qoe": ann["qoe_cash_conversion"],
+                "capital_allocation": ann["capital_allocation"],
+            }
+        )
+        tables_md = render_financial_tables_markdown(an)
+        self.assertIn("2.0% of revenue", tables_md)
+        self.assertIn("fallback_21pct", tables_md)
+        self.assertIn("clamped_0_45pct", tables_md)
+        self.assertIn("reported_effective_tax", tables_md)
+        self.assertIn("OpCash(2%Est)", tables_md)
+        self.assertIn("## 8. Assumptions & Adjustments Register", tables_md)
+        self.assertIn("Missing long-term investments", tables_md)
 
 
 if __name__ == "__main__":
