@@ -3097,6 +3097,133 @@ class TestFxCompsAssetAnatomyAndCfoRatios(unittest.TestCase):
         self.assertNotIn("REPORT INDEX", no_cover_p1)
         self.assertIn("Core revenue reached $100.0B", no_cover_p1)
 
+    def test_demo_overlay_example_rejected_in_live_run_and_cannot_populate_real_issuer_facilities(self) -> None:
+        here = Path(__file__).resolve()
+        sample_path = next(
+            (
+                cand
+                for root in here.parents
+                for cand in (
+                    root / "examples" / "sample_overlay.json",
+                    root / "CompanyDeepResearch" / "examples" / "sample_overlay.json",
+                )
+                if cand.is_file()
+            ),
+            None,
+        )
+        self.assertIsNotNone(sample_path, "Could not locate examples/sample_overlay.json")
+        assert sample_path is not None
+
+        sample_data = json.loads(sample_path.read_text(encoding="utf-8"))
+        self.assertTrue(sample_data.get("is_demo"), "sample_overlay.json must carry is_demo: true")
+        self.assertEqual(sample_data.get("overlay_kind"), "demo_template")
+        self.assertEqual(sample_data.get("target_ticker"), "DEMO")
+
+        readme_path = sample_path.parents[1] / "README.md"
+        if readme_path.is_file():
+            readme_text = readme_path.read_text(encoding="utf-8")
+            self.assertNotIn("--overlay examples/sample_overlay.json", readme_text)
+
+        yf_calls = 0
+
+        def fake_yf(ticker: str, include_quarterly: bool = True) -> dict[str, Any]:
+            nonlocal yf_calls
+            yf_calls += 1
+            return {
+                "currency": "CNY",
+                "snapshot": {
+                    "longName": "Xiaomi Corporation",
+                    "exchange": "HKG",
+                    "country": "China",
+                    "currency": "HKD",
+                    "financialCurrency": "CNY",
+                },
+                "facts": [
+                    _make_fact("revenue", 457.3e9, "2025-12-31", "FY", currency="CNY", taxonomy="yfinance", filed_at="2026-03-20"),
+                    _make_fact("total_assets", 508.1e9, "2025-12-31", "FY", currency="CNY", taxonomy="yfinance", filed_at="2026-03-20"),
+                    _make_fact("net_ppe", 30.0e9, "2025-12-31", "FY", currency="CNY", taxonomy="yfinance", filed_at="2026-03-20"),
+                ],
+                "provenance": {},
+                "coverage": [],
+            }
+
+        class _NoEdgar:
+            def lookup_cik(self, ticker: str) -> tuple[None, None]:
+                return None, None
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "1810.HK_lib"
+            with self.assertRaises(ValueError):
+                compile_dossier.compile_company_anatomy(
+                    "1810.HK",
+                    overlay=sample_path,
+                    output_dir=out_dir,
+                    skip_enrichers=True,
+                    skip_charts=True,
+                    yf_fetcher=fake_yf,
+                    edgar_adapter=_NoEdgar(),
+                )
+            self.assertEqual(yf_calls, 0, "Demo overlay must fail closed before live fetches")
+            self.assertFalse((out_dir / "company_anatomy.json").exists())
+
+            out_cli = Path(td) / "1810.HK_cli"
+            err_buf = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_buf):
+                rc = compile_dossier.main([
+                    "--ticker", "1810.HK",
+                    "--overlay", str(sample_path),
+                    "--output-dir", str(out_cli),
+                    "--skip-enrichers",
+                    "--skip-charts",
+                ])
+            self.assertNotEqual(rc, 0)
+            self.assertFalse((out_cli / "company_anatomy.json").exists())
+
+            stripped = {k: v for k, v in sample_data.items() if k not in ("is_demo", "overlay_kind")}
+            with self.assertRaises(ValueError):
+                compile_dossier.compile_company_anatomy(
+                    "1810.HK",
+                    overlay=stripped,
+                    output_dir=Path(td) / "1810.HK_mismatch",
+                    skip_enrichers=True,
+                    skip_charts=True,
+                    yf_fetcher=fake_yf,
+                    edgar_adapter=_NoEdgar(),
+                )
+
+            real_overlay = {
+                "target_ticker": "1810.HK",
+                "data_cutoff_date": "2026-09-30",
+                "asset_anatomy": {
+                    "as_of": "2026-06-30",
+                    "currency": "CNY",
+                    "source": "H1 2026 Interim Report",
+                    "facilities": [
+                        {
+                            "name": "Beijing Yizhuang Smart EV Campus",
+                            "asset_class": "factory",
+                            "location": "Beijing, China",
+                            "ownership": "owned",
+                            "capacity_or_scale": "300,000 units/yr nameplate",
+                            "status": "Operating",
+                        }
+                    ],
+                },
+            }
+            an = compile_dossier.compile_company_anatomy(
+                "1810.HK",
+                overlay=real_overlay,
+                output_dir=Path(td) / "1810.HK_real",
+                skip_enrichers=True,
+                skip_charts=True,
+                yf_fetcher=fake_yf,
+                edgar_adapter=_NoEdgar(),
+            )
+            self.assertEqual(an.data_cutoff_date, "2026-09-30")
+            self.assertIsNotNone(an.asset_anatomy)
+            assert an.asset_anatomy is not None
+            self.assertEqual([f.name for f in an.asset_anatomy.facilities], ["Beijing Yizhuang Smart EV Campus"])
+
 
 if __name__ == "__main__":
     unittest.main()
