@@ -53,7 +53,7 @@ Inputs: --ticker  --peers  [--comp-currency USD]  [--pdf <FILING.pdf>]  [--overl
 |   - financial_anatomy_tables.md (Sections 1-8) + collection_brief.md + coverage_manifest.json     |
 |   - Up to 12 ticker-free, company-name-only charts across 7 visual families (Altair + Matplotlib) |
 |   - scripts/audit_report.py: structure, Zone-D, every-mention half-ULP tie-outs, evidence map     |
-|   - scripts/render_pdf.py: release-gated SHA-256 bound PDF, Page 1 Integrity Box + Index + links  |
+|   - scripts/render_pdf.py: release-gated SHA-256 PDF, semantic green/red numbers, italic refs, TOC  |
 +---------------------------------------------------------------------------------------------------+
 ```
 
@@ -216,7 +216,7 @@ All core financial compilation, SEC EDGAR ingestion, ECB/Frankfurter IAS 21 FX t
 
 ## Running the Offline Behavioral Test Suite
 
-The offline test suite runs automatically on GitHub Actions (`.github/workflows/tests.yml`) with zero network calls and validates schema integrity, bitemporal restatements and `overlay_override` drift, point-in-time cutoff filtering, LTM normalization, IAS 21 FX calendarization, Dual ROIC with disclosed annual and LTM assumptions, neutral Altman Z'' bands, peer ratio medians, basis-break protection, strict overlay validation and demo-overlay rejection, untrusted-text sanitization, secret redaction and SEC placeholder UA warnings, EU ESEF missing-LEI guards, `.env` loading, chart generation, every-mention half-ULP global-currency tie-outs, passage-checked evidence maps, release-gated SHA-256 PDF binding, numbered citations (`[N]` -> `## Sources`), Page 1 Integrity Summary and Index accuracy, PDF bookmarks/links, and WCAG PDF contrast:
+The offline test suite runs automatically on GitHub Actions (`.github/workflows/tests.yml`) with zero network calls and validates schema integrity, bitemporal restatements and `overlay_override` drift, point-in-time cutoff filtering, LTM normalization, IAS 21 FX calendarization, Dual ROIC with disclosed annual and LTM assumptions, neutral Altman Z'' bands, peer ratio medians, basis-break protection, strict overlay validation and demo-overlay rejection, untrusted-text sanitization, secret redaction and SEC placeholder UA warnings, EU ESEF missing-LEI guards, `.env` loading, chart generation, every-mention half-ULP global-currency tie-outs, passage-checked evidence maps (including comma-grouped numerals), release-gated SHA-256 PDF binding, numbered citations (`[N]` -> `## Sources`), Page 1 Integrity Summary and Index accuracy, PDF bookmarks/links, semantic `{{good:...}}` / `{{bad:...}}` green/red numeric color coding (polarity-based, no `+`/`-` auto-coloring), highlight-free italic inline formatting, and WCAG PDF contrast:
 
 ```bash
 uv run python -m unittest discover -s .agents/skills/company-deep-research/scripts/tests -v

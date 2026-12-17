@@ -2321,7 +2321,7 @@ class TestFxCompsAssetAnatomyAndCfoRatios(unittest.TestCase):
         self.assertFalse(any(f.check_id.startswith("ZONE_D_") for f in res.findings))
 
     def test_pdf_inline_code_and_links_enforce_wcag_contrast_on_dark_light_and_amber(self) -> None:
-        from cdr.pdf_compiler import format_inline_md
+        from cdr.pdf_compiler import _plain_len, format_inline_md
 
         def _luminance(hex_color: str) -> float:
             h = hex_color.lstrip("#")
@@ -2333,34 +2333,78 @@ class TestFxCompsAssetAnatomyAndCfoRatios(unittest.TestCase):
             l1, l2 = sorted((_luminance(fg), _luminance(bg)), reverse=True)
             return (l1 + 0.05) / (l2 + 0.05)
 
-        sample = "Check `2026-06-30` and [Filing](https://example.com/q2)"
+        sample = "Check `2026-06-30`, {{good:-18.6d}}, {{bad:+145.7%}}, and [Filing](https://example.com/q2)"
         cases = (
-            ({}, "#FFFFFF"),
-            ({"on_dark": True}, "#0F2942"),
-            ({"on_amber": True}, "#FEF3C7"),
+            ({}, ("#FFFFFF", "#F8FAFC", "#F1F5F9")),
+            ({"on_dark": True}, ("#0F2942",)),
+            ({"on_amber": True}, ("#FEF3C7",)),
         )
-        for kwargs, surface_bg in cases:
+        for kwargs, surface_bgs in cases:
             xml = format_inline_md(sample, **kwargs)
-            code_tags = re.findall(r"<font\s+([^>]+)>2026-06-30</font>", xml)
-            self.assertEqual(len(code_tags), 1, f"Missing code tag for {kwargs}: {xml}")
-            fg_m = re.search(r'color="(#[0-9A-Fa-f]{6})"', code_tags[0])
-            bg_m = re.search(r'backColor="(#[0-9A-Fa-f]{6})"', code_tags[0])
-            self.assertIsNotNone(fg_m, f"Code highlight missing explicit foreground color for {kwargs}: {code_tags[0]}")
-            self.assertIsNotNone(bg_m, f"Code highlight missing explicit backColor for {kwargs}: {code_tags[0]}")
-            assert fg_m is not None and bg_m is not None
-            self.assertGreaterEqual(
-                _contrast(fg_m.group(1), bg_m.group(1)),
-                4.5,
-                f"Low contrast code highlight {fg_m.group(1)} on {bg_m.group(1)} for {kwargs}",
-            )
+            self.assertNotIn("backColor=", xml, f"Unexpected inline highlight box for {kwargs}: {xml}")
+            italic_m = re.search(r'<i><font color="(#[0-9A-Fa-f]{6})">2026-06-30</font></i>', xml)
+            self.assertIsNotNone(italic_m, f"Inline backtick should render italic without highlight for {kwargs}: {xml}")
+            good_m = re.search(r'<font color="(#[0-9A-Fa-f]{6})">-18\.6d</font>', xml)
+            bad_m = re.search(r'<font color="(#[0-9A-Fa-f]{6})">\+145\.7%</font>', xml)
+            self.assertIsNotNone(good_m, f"Missing green semantic tag for {kwargs}: {xml}")
+            self.assertIsNotNone(bad_m, f"Missing red semantic tag for {kwargs}: {xml}")
             link_m = re.search(r'<a\s+href="[^"]+"\s+color="(#[0-9A-Fa-f]{6})">', xml)
             self.assertIsNotNone(link_m, f"Link missing color for {kwargs}: {xml}")
-            assert link_m is not None
-            self.assertGreaterEqual(
-                _contrast(link_m.group(1), surface_bg),
-                4.5,
-                f"Low contrast link {link_m.group(1)} on {surface_bg} for {kwargs}",
-            )
+            assert italic_m and good_m and bad_m and link_m
+            self.assertNotEqual(good_m.group(1), bad_m.group(1))
+            for label, fg in (
+                ("italic", italic_m.group(1)),
+                ("good", good_m.group(1)),
+                ("bad", bad_m.group(1)),
+                ("link", link_m.group(1)),
+            ):
+                for sbg in surface_bgs:
+                    self.assertGreaterEqual(
+                        _contrast(fg, sbg),
+                        4.5,
+                        f"Low contrast {label} {fg} on {sbg} for {kwargs}",
+                    )
+
+        # Raw +/- signs must never be auto-colored; opposite-sign semantic tags honor polarity, not sign.
+        plain_xml = format_inline_md("Delta +12.5% and -12.5% stayed neutral.")
+        self.assertNotIn("<font", plain_xml)
+        self.assertIn('<font color="#15803D">-18.6d</font>', format_inline_md("{{good:-18.6d}}"))
+        self.assertIn('<font color="#B91C1C">+145.7%</font>', format_inline_md("{{bad:+145.7%}}"))
+        # Bold combinations, escaped literal inside backticks, XSS escaping, underscore soft-wrap, and _plain_len.
+        self.assertEqual(format_inline_md("**{{bad:-20.98B}}**"), '<b><font color="#B91C1C">-20.98B</font></b>')
+        self.assertEqual(format_inline_md("{{good:**+39.8%**}}"), '<font color="#15803D"><b>+39.8%</b></font>')
+        self.assertIn("{{good:10%}}", format_inline_md("`{{good:10%}}`"))
+        self.assertIn("&lt;script&gt;", format_inline_md("{{good:<script>x</script>}}"))
+        self.assertIn('<font size="0.5"> </font>', format_inline_md("*matched_interval_trimmed_flows*"))
+        self.assertEqual(_plain_len("{{good:-18.6d}}"), 6)
+        # Paired footnote asterisks followed by punctuation must not turn intervening text italic.
+        self.assertNotIn("<i>", format_inline_md("Gross: 0.46x; 1.02x*; 0.05x (Net: -0.09x*; -0.61x)"))
+
+    def test_auditor_strips_semantic_color_tags_and_warns_on_malformed_tags(self) -> None:
+        from cdr.auditor import audit_report_markdown
+
+        anatomy = {
+            "identity": {"legal_name": "Acme Corp", "ticker": "ACME", "financial_currency": "USD"},
+            "annual_summary": [{"fy_label": "FY2025", "fy_end": "2025-12-31", "revenue": 100e9, "cfo": 20e9}],
+            "quarterly_summary": [],
+            "coverage": [],
+        }
+        md = (
+            "# Acme Corp (ACME): Operating Anatomy\n\n"
+            "## Executive Anatomy Card\n\n"
+            "FY2025 revenue reached {{good:$100.0B}} and FY2025 CFO was {{bad:$20.0B}} [1].\n"
+            "Example syntax `{{good:` stays ignored inside backticks.\n"
+            "Unclosed tag {{bad:5.0% triggers a warning.\n"
+            "Hidden rating: {{good:Buy rating}} [1].\n\n"
+            "## Sources\n\n| Ref | Source |\n| :---: | :--- |\n| [1] | FY2025 Form 10-K |\n"
+        )
+        res = audit_report_markdown(md, anatomy=anatomy)
+        by_metric = {t["metric"]: t["status"] for t in res.numeric_tieouts}
+        self.assertEqual(by_metric["revenue"], "verified")
+        self.assertEqual(by_metric["cfo"], "verified")
+        cids = [f.check_id for f in res.findings]
+        self.assertEqual(cids.count("MALFORMED_COLOR_TAG"), 1)
+        self.assertIn("ZONE_D_RATING", cids)
 
     def test_quarterly_first_asset_anatomy_and_ltm_ratios_override_outdated_fy(self) -> None:
         from cdr.metrics import compute_asset_anatomy, compute_financial_ratios
@@ -3457,6 +3501,18 @@ class TestFxCompsAssetAnatomyAndCfoRatios(unittest.TestCase):
         res_bad_ev = audit_report_markdown(base_md, anatomy=anatomy, evidence_map=bad_map)
         self.assertIn("EVIDENCE_MAP_CAUSAL_ALTERNATIVES_MISSING", {f.check_id for f in res_bad_ev.findings})
         self.assertFalse(res_bad_ev.passed)
+
+    def test_claim_in_report_matches_comma_grouped_numbers(self) -> None:
+        from cdr.auditor import _claim_in_report, _norm_ws
+
+        body = _norm_ws(
+            "Xiaomi employed 52,509 full-time staff, repurchased 431,540,000 Class B shares, "
+            "and reached 1,203.5 million connected IoT devices."
+        )
+        self.assertTrue(_claim_in_report("Xiaomi employed 52,509 full-time staff.", body))
+        self.assertTrue(_claim_in_report("Xiaomi repurchased 431540000 Class B shares.", body))
+        self.assertTrue(_claim_in_report("Connected IoT devices reached 1,203.5 million.", body))
+        self.assertFalse(_claim_in_report("Xiaomi employed 99,999 full-time staff.", body))
 
     def test_roic_exposes_tax_fallback_clamp_and_operating_cash_assumptions_in_json_and_tables(self) -> None:
         from cdr.brief_renderer import render_financial_tables_markdown

@@ -113,6 +113,8 @@ class ImageBlock:
 MarkdownBlock = HeadingBlock | ParagraphBlock | TableBlock | BlockquoteBlock | ListBlock | CodeBlock | RuleBlock | ImageBlock
 
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+_SEMANTIC_NUM_RE = re.compile(r"\{\{(good|bad):([^{}\n]+?)\}\}", re.I)
+_LONG_UNDERSCORE_RE = re.compile(r"(?<![A-Za-z0-9_/])[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+(?:\.[A-Za-z0-9]+)?(?![A-Za-z0-9_])")
 _MD_LINK_RE = re.compile(r"\[([^\[\]\n]+?)\]\(([^()\s]+?)\)")
 _NUM_CIT_RE = re.compile(r"(?<!\!)\[(\d+(?:\s*[-,]\s*\d+)*)\](?!\s*(?:\((?:https?://|file://|#)|:\s*(?:https?://|file://|#)))")
 _VERBOSE_CIT_RE = re.compile(
@@ -130,10 +132,10 @@ _EMPH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*"), r"<b><i>\1</i></b>"),
     (re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*"), r"<b>\1</b>"),
     (re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)"), r"<b>\1</b>"),
-    (re.compile(r"(?<!\*)\*(?!\*|\s)(.+?)(?<!\s)\*(?!\*)"), r"<i>\1</i>"),
+    (re.compile(r"(?<!\*)\*(?!\*|\s|[,;:.)\]])(.+?)(?<!\s)\*(?!\*)"), r"<i>\1</i>"),
     (re.compile(r"(?<!\w)_(?!_|\s)(.+?)(?<!\s)_(?!\w)"), r"<i>\1</i>"),
 )
-_STRIP_MD_RE = re.compile(r"`([^`]+)`|\[([^\]]+)\]\([^)]+\)|\*\*\*|\*\*|\*")
+_STRIP_MD_RE = re.compile(r"\{\{(?:good|bad):([^{}\n]+?)\}\}|`([^`]+)`|\[([^\]]+)\]\([^)]+\)|\*\*\*|\*\*|\*", re.I)
 _ALERT_TAG_RE = re.compile(r"^\s*\[!(WARNING|IMPORTANT|CAUTION|NOTE|TIP)\]\s*", re.I)
 _WARN_CALLOUT_RE = re.compile(r"\[!(WARNING|IMPORTANT|CAUTION)\]|\bblind[\s-]*spot\b|\bzone[\s-]?d\b|\bwarning\s*:", re.I)
 _HEADING_RE = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*#*\s*$")
@@ -248,6 +250,17 @@ def convert_verbose_citations_to_numbered(markdown_text: str) -> str:
     return body + "\n" + "\n".join(table_lines)
 
 
+def _soft_wrap_underscores(text: str) -> str:
+    def _wrap_tok(m: re.Match[str]) -> str:
+        tok = m.group(0)
+        if len(tok) < 14:
+            return tok
+        parts = tok.split("_")
+        return '<font size="0.5"> </font>'.join(f"{p}_" for p in parts[:-1]) + '<font size="0.5"> </font>' + parts[-1]
+
+    return _LONG_UNDERSCORE_RE.sub(_wrap_tok, text)
+
+
 def _apply_emphasis(text: str) -> str:
     for pat, repl in _EMPH_RULES:
         text = pat.sub(repl, text)
@@ -263,29 +276,39 @@ def format_inline_md(
     active_source_ids: set[int] | None = None,
     link_citations: bool = True,
 ) -> str:
-    """Convert inline Markdown to ReportLab XML safely with guaranteed foreground/background contrast."""
+    """Convert inline Markdown to ReportLab XML safely with semantic numeric colors and italic identifiers.
+
+    Inline backticks render as italic text without background highlight boxes. Semantic numeric tags
+    ``{{good:...}}`` and ``{{bad:...}}`` render in WCAG AA+ green or red text based on the author's
+    polarity/context assessment (never automatically from ``+``/``-`` signs).
+    """
+    del code_font_size
     escaped = xml_escape(sanitize_text_for_pdf(text))
     codes: list[str] = []
     links: list[str] = []
     cits: list[str] = []
+    sems: list[str] = []
     if on_dark:
-        code_fg, code_bg, link_fg = "#FFFFFF", "#1E3A5F", "#5EEAD4"
+        italic_fg, good_fg, bad_fg, link_fg = "#E2E8F0", "#4ADE80", "#FCA5A5", "#5EEAD4"
     elif on_amber:
-        code_fg, code_bg, link_fg = "#78350F", "#FDE68A", "#0F766E"
+        italic_fg, good_fg, bad_fg, link_fg = "#78350F", "#166534", "#991B1B", "#0F766E"
     else:
-        code_fg, code_bg, link_fg = "#0F2942", "#E2E8F0", "#0F766E"
+        italic_fg, good_fg, bad_fg, link_fg = "#334155", "#15803D", "#B91C1C", "#0F766E"
 
     def _stash_code(m: re.Match[str]) -> str:
         raw_code = m.group(1)
-        tag = f'<font name="Courier" size="{code_font_size:.1f}" color="{code_fg}" backColor="{code_bg}">'
-        if len(raw_code) >= 14 and "_" in raw_code:
-            parts = raw_code.split("_")
-            segs = [f"{tag}{p}_</font>" for p in parts[:-1]] + [f"{tag}{parts[-1]}</font>"]
-            rendered = '<font size="0.5"> </font>'.join(segs)
-        else:
-            rendered = f"{tag}{raw_code}</font>"
-        codes.append(rendered)
+        inner = _soft_wrap_underscores(raw_code) if (len(raw_code) >= 14 and "_" in raw_code) else raw_code
+        codes.append(f'<i><font color="{italic_fg}">{inner}</font></i>')
         return f"\x00C{len(codes) - 1}\x00"
+
+    def _stash_semantic(m: re.Match[str]) -> str:
+        tone = m.group(1).lower()
+        inner = m.group(2).strip()
+        if not inner:
+            return ""
+        fg = good_fg if tone == "good" else bad_fg
+        sems.append(f'<font color="{fg}">{_apply_emphasis(inner)}</font>')
+        return f"\x00S{len(sems) - 1}\x00"
 
     def _stash_link(m: re.Match[str]) -> str:
         url = m.group(2)
@@ -333,11 +356,15 @@ def format_inline_md(
     work = _MD_LINK_RE.sub(_stash_link, _INLINE_CODE_RE.sub(_stash_code, escaped))
     if link_citations and active_source_ids:
         work = _NUM_CIT_RE.sub(_stash_cit, work)
+    work = _SEMANTIC_NUM_RE.sub(_stash_semantic, work)
+    work = _soft_wrap_underscores(work)
     w = _apply_emphasis(work)
-    for i, s in enumerate(cits):
-        w = w.replace(f"\x00R{i}\x00", s)
     for i, s in enumerate(links):
         w = w.replace(f"\x00L{i}\x00", s)
+    for i, s in enumerate(sems):
+        w = w.replace(f"\x00S{i}\x00", s)
+    for i, s in enumerate(cits):
+        w = w.replace(f"\x00R{i}\x00", s)
     for i, s in enumerate(codes):
         w = w.replace(f"\x00C{i}\x00", s)
     try:
@@ -348,7 +375,7 @@ def format_inline_md(
 
 
 def _plain_len(cell: str) -> int:
-    return len(_STRIP_MD_RE.sub(lambda m: m.group(1) or m.group(2) or "", cell).strip())
+    return len(_STRIP_MD_RE.sub(lambda m: m.group(1) or m.group(2) or m.group(3) or "", cell).strip())
 
 
 def _split_row(line: str) -> list[str]:
@@ -665,7 +692,7 @@ def _build_styles() -> StyleSheet1:
 
 
 def _strip_md_plain(text: str) -> str:
-    return sanitize_text_for_pdf(_STRIP_MD_RE.sub(lambda m: m.group(1) or m.group(2) or "", text).strip())
+    return sanitize_text_for_pdf(_STRIP_MD_RE.sub(lambda m: m.group(1) or m.group(2) or m.group(3) or "", text).strip())
 
 
 def _extract_source_ids(blocks: list[MarkdownBlock]) -> set[int]:
@@ -1260,12 +1287,18 @@ def _build_title_page_and_index(
         *(("BACKGROUND", (0, r), (-1, r), TABLE_STRIPE if r % 2 == 0 else WHITE) for r in range(1, len(toc_rows))),
     ]))
 
+    color_key = (
+        '<br/><b>Color coding:</b> <font color="#15803D">Green</font> marks favorable operating or financial '
+        'figures and <font color="#B91C1C">red</font> marks unfavorable figures based on metric polarity and '
+        "context (not +/- sign); plain text marks neutral baselines, and <i>italics</i> mark sources, dates, "
+        "files, products, and identifiers."
+    )
     nav_text = (
         "<b>Navigation:</b> Click any section in the Index above to jump directly to that pillar. "
         "Numbered inline citations (for example, [1], [2, 5]) link directly to their corresponding primary source entry "
-        "in the Sources section at the end of this report."
+        "in the Sources section at the end of this report." + color_key
         if source_count > 0
-        else "<b>Navigation:</b> Click any section in the Index above to jump directly to that section."
+        else "<b>Navigation:</b> Click any section in the Index above to jump directly to that section." + color_key
     )
     nav_box = Table([[Paragraph(nav_text, styles["CoverFooterNote"])]], colWidths=[USABLE_WIDTH], spaceBefore=0, spaceAfter=0)
     nav_box.setStyle(TableStyle([

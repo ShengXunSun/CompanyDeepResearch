@@ -194,6 +194,8 @@ _UNATTRIB_OUTCOME_FORECAST_RE = _ws(
 )
 
 _INLINE_CODE_STRIP_RE = _re(r"`[^`\n]+`")
+_SEMANTIC_TAG_RE = _ci(r"\{\{(?:good|bad):([^{}\n]+?)\}\}")
+_MALFORMED_SEMANTIC_TAG_RE = _ci(r"\{\{(?:good|bad):")
 _SOURCES_HDR_RE = _ci(r"^(?:sources|references|source\s+registry|bibliography|works\s+cited)\b")
 _SOURCE_TABLE_DEF_RE = _re(r"^\|\s*\[?(\d+)\]?\.?\s*\|")
 _SOURCE_LINE_DEF_RE = _re(r"^(?:[-*+]\s+)?(?:\[(\d+)\]|(\d+)\.)\s+\S")
@@ -718,7 +720,7 @@ def _bind_clause_nums(
 ) -> list[tuple[str, tuple[int, int], tuple[Any, ...], str]]:
     if _TRAJECTORY_ARROW_RE.search(seg):
         return []
-    clean_seg = seg.replace("**", "").replace("__", "").replace("`", "")
+    clean_seg = seg.replace("**", "").replace("__", "").replace("`", "").replace("*", "")
     labels = _collect_clause_labels(clean_seg)
     if not labels:
         return []
@@ -868,7 +870,7 @@ def _check_numeric_tieouts(doc: _Doc, periods):
                     if idx is not None and idx < len(cs) and (ns := _extract_nums(ln, _CIT_RE.sub(" ", cs[idx]), s, tsc, True)):
                         cm[ln] = ns
                 if rev_col_idx is not None and rev_col_idx < len(cs):
-                    row_p = cs[0].replace("**", "").replace("`", "")
+                    row_p = cs[0].replace("**", "").replace("`", "").replace("*", "")
                     if ns := _extract_nums(ln, _CIT_RE.sub(" ", cs[rev_col_idx]), s, rev_col_sc, True):
                         eff_ccy = rev_col_ccy or tccy
                         compat = [n for n in ns if _ccy_compatible(n[4], eff_ccy, exp_ccy)]
@@ -1353,6 +1355,7 @@ def _claim_in_report(claim_text: str, report_body_norm: str) -> bool:
         return False
     if norm_claim in report_body_norm:
         return True
+    body_no_commas = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", report_body_norm)
     raw_nums = re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?%?", claim_text)
     meas_nums = []
     for rn in raw_nums:
@@ -1372,7 +1375,7 @@ def _claim_in_report(claim_text: str, report_body_norm: str) -> bool:
                 trimmed = mn[:-1].rstrip("0").rstrip(".")
                 if trimmed:
                     variants.add(trimmed + "%")
-            if any(re.search(rf"(?<!\d){re.escape(v)}(?!\d)", report_body_norm) for v in variants):
+            if any(re.search(rf"(?<!\d){re.escape(v)}(?!\d)", body_no_commas) for v in variants):
                 hits += 1
         if hits / len(meas_nums) < 0.75:
             return False
@@ -1896,6 +1899,10 @@ def _check_accounting_invariants(doc: _Doc, periods) -> list[AuditFinding]:
     return fs
 
 
+def _strip_semantic_tags(text: str) -> str:
+    return _SEMANTIC_TAG_RE.sub(lambda m: m.group(1).strip(), text)
+
+
 def audit_report_markdown(
     markdown_text: str,
     *,
@@ -1906,13 +1913,20 @@ def audit_report_markdown(
     require_charts: bool = False,
 ) -> AuditResult:
     """Run deterministic structure, Zone-D, citation-presence, numeric tie-out, causal-discipline, chart, and blind-spot gates."""
-    lines, body, in_f, fch = markdown_text.splitlines(), [], False, ""
-    for ln, line in enumerate(lines, 1):
-        if m := _FENCE_RE.match(line):
+    lines, body, bad_tags, in_f, fch = [], [], [], False, ""
+    for ln, raw_line in enumerate(markdown_text.splitlines(), 1):
+        if m := _FENCE_RE.match(raw_line):
             c = m.group(1)[0]
             in_f, fch = (True, c) if not in_f else ((False, "") if c == fch else (True, fch))
+            lines.append(raw_line)
         elif not in_f:
-            body.append((ln, line))
+            plain_line = _strip_semantic_tags(raw_line)
+            if _MALFORMED_SEMANTIC_TAG_RE.search(_INLINE_CODE_STRIP_RE.sub(" ", plain_line)):
+                bad_tags.append((ln, raw_line.strip()[:180]))
+            lines.append(plain_line)
+            body.append((ln, plain_line))
+        else:
+            lines.append(raw_line)
     hdrs = [(len(m.group(1)), m.group(2).strip(), ln) for ln, t in body if (m := _HDR_RE.match(t))]
     found: dict[int, tuple[int, str, int]] = {}
     for lvl, t, ln in hdrs:
@@ -1967,8 +1981,12 @@ def audit_report_markdown(
     contradictory_ties = sum(1 for t in checked_ties if t.get("status") in ("contradictory", "mismatch_error"))
     unresolved_ties = missing_ties + contradictory_ties
 
+    tag_f = [
+        _issue("WARN", "MALFORMED_COLOR_TAG", doc.sec(ln, "Formatting"), "Unclosed or malformed semantic color tag; use {{good:...}} or {{bad:...}}.", ln, ev)
+        for ln, ev in bad_tags
+    ]
     tbl_f = _check_integrity_table_mismatch(doc, len(zd_f), unresolved_ties)
-    fs = [*st_f, *zd_f, *ais_f, *ev_f, *cs_f, *fr_f, *ch_f, *bs_f, *bd_f, *inv_f, *sec_f, *tbl_f]
+    fs = [*st_f, *zd_f, *ais_f, *ev_f, *cs_f, *fr_f, *ch_f, *bs_f, *bd_f, *inv_f, *sec_f, *tbl_f, *tag_f]
     errs = sum(1 for f in fs if f.severity == "ERROR")
     warns = sum(1 for f in fs if f.severity == "WARN")
 
